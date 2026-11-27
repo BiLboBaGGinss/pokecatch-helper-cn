@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch 队伍优化助手（简体中文）
 // @namespace    pokecatch-helper
-// @version      1.12.2.1
+// @version      1.12.2.2
 // @description  模拟章节战斗，从电脑中挑选队伍，并提供传说、精英、地下通道和异色团体战配队。
 // @author       GrumpyOwl
 // @match        https://pokecatch-online.netlify.app/*
@@ -30,7 +30,7 @@
    * 0. Small helpers
    * ------------------------------------------------------------------ */
   const SAVE_KEY = 'gachamon-save-v1';
-  const VERSION = '1.12.2.1';
+  const VERSION = '1.12.2.2';
   const UPDATE_URL = 'https://raw.githubusercontent.com/BiLboBaGGinss/pokecatch-helper-cn/main/pokecatch-team-optimizer.user.js';
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -5075,9 +5075,9 @@
       else if (place.prepend) host.prepend(el);
       else host.appendChild(el);
     }
-    sig += '|' + Boolean(languageData(CN));
-    if (el.dataset.sig !== sig) {
-      el.dataset.sig = sig;
+    const localizedSig = sig + '|' + Boolean(languageData(CN));
+    if (el.dataset.sig !== localizedSig) {
+      el.dataset.sig = localizedSig;
       el.innerHTML = html;
       bind(el);
     }
@@ -5527,8 +5527,8 @@
         + `<span class="bag-tip ts-tip" role="tooltip"><b>队伍 ${i + 1}${on ? ' · 使用中' : ''}</b>`
         + `<small>${esc(names.slice(0, 6).join('、') || '空队伍')}</small></span></button>`;
     }).join('');
-    const sig = (sourceHtml || ('fallback:' + (sets.list || []).map(x => (x || []).join('.')).join('|'))) + '|' + (sets.on ?? '');
-    sig += '|' + Boolean(languageData(CN));
+    const sig = (sourceHtml || ('fallback:' + sets.list.map(x => (x || []).join('.')).join('|')))
+      + '|' + (sets.on ?? '') + '|' + Boolean(languageData(CN));
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig;
       el.innerHTML = sourceHtml || fallback;
