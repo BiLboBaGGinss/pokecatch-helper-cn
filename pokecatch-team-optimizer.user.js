@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Poke'Catch 队伍优化助手（简体中文）
 // @namespace    pokecatch-helper
-// @version      1.12.2.2
+// @version      1.12.2.3
 // @description  模拟章节战斗，从电脑中挑选队伍，并提供传说、精英、地下通道和异色团体战配队。
 // @author       GrumpyOwl
 // @match        https://pokecatch-online.netlify.app/*
@@ -30,7 +30,7 @@
    * 0. Small helpers
    * ------------------------------------------------------------------ */
   const SAVE_KEY = 'gachamon-save-v1';
-  const VERSION = '1.12.2.2';
+  const VERSION = '1.12.2.3';
   const UPDATE_URL = 'https://raw.githubusercontent.com/BiLboBaGGinss/pokecatch-helper-cn/main/pokecatch-team-optimizer.user.js';
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -4852,43 +4852,75 @@
    *  template, then drag each member out to the PC. Never writes the save. */
   async function freeTemplates() {
     if (state.busy) return;
-    const save = readSave();
-    const filled = (save?.teamSets?.list || []).map((x, i) => (x && x.length ? i : -1)).filter(i => i >= 0);
+    const filledSlots = save => (save?.teamSets?.list || []).flatMap((members, slot) =>
+      (slot === save.teamSets.on ? save.team : members)?.some(Boolean) ? [slot] : []);
+    const filled = filledSlots(readSave());
     if (!filled.length) { log('info', 'templates: every template is already empty'); return; }
     if (!confirm(`清空这 ${filled.length} 个队伍模板吗？模板中的宝可梦会返回电脑。`)) return;
     state.busy = true; state.errors = []; refreshUi();
-    const summary = [];
+    const buttons = () => $$('#team-sets button[data-set]');
+    const select = slot => {
+      state.selfClick = true;
+      try { buttons().find(button => Number(button.dataset.set) === slot)?.click(); }
+      finally { state.selfClick = false; }
+    };
     try {
       if (!await gotoTeamScreen()) throw new Error('无法打开队伍界面');
       for (const slot of filled) {
-        state.selfClick = true;
-        try { document.querySelector(`#team-sets button[data-set="${slot}"]`)?.click(); }
-        finally { state.selfClick = false; }
-        await sleep(500);
-        let left = (readSave()?.teamSets?.list?.[slot] || []).filter(Boolean);
-        let guard = 0;
-        while (left.length && guard++ < 8) {
-          const uid = left[0];
-          const member = $$('#team-slots .slot').find(s => s.dataset.uid === uid);
-          // the PC grid container rejects most drops: drop on a real cell instead
-          const pc = [...document.querySelectorAll('#pc-grid .pc-cell')].find(c => c.getBoundingClientRect().width > 0);
-          if (!member || !pc) { log('warn', 'templates: member cannot be dragged out', { slot, uid }); break; }
-          dragToSlot(member, pc);
-          await sleep(700);
-          left = (readSave()?.teamSets?.list?.[slot] || []).filter(Boolean);
+        select(slot);
+        await sleep(150);
+        for (let attempt = 0; attempt < 15; attempt++) {
+          const current = readSave();
+          if (!$('#screen-team.active') || current?.teamSets?.on !== slot) {
+            log('warn', 'templates: could not activate template', { slot });
+            break;
+          }
+          // The game saves the active party before rendering its updated template.
+          const uid = current.team?.find(Boolean);
+          if (!uid) break;
+          const member = $$('#team-slots .slot.filled').find(el => el.dataset.uid === String(uid));
+          const grid = $('#pc-grid');
+          const rect = grid?.getBoundingClientRect();
+          // The grid itself accepts drops, including when the filtered PC has no cells.
+          if (member && rect?.width > 0 && rect.height > 0) dragToSlot(member, grid);
+          await sleep(150);
         }
-        if (left.length) log('warn', 'templates: template not fully emptied', { slot, left: left.length });
-        summary.push({ slot, left: left.length });
       }
-      state.segments = null; store.set('segments', null);
-      state.segOn = null;
-      log('info', 'templates: emptied', summary);
+      let remaining = filledSlots(readSave());
+      if (remaining.length) {
+        state.errors = ['未能清空队伍模板 ' + remaining.map(slot => slot + 1).join('、')];
+        log('warn', 'templates: not fully emptied', remaining);
+        return;
+      }
+      const current = readSave();
+      if (!Array.isArray(current?.teamSets?.list)) throw new Error('无法读取已保存的队伍模板');
+      if (current?.teamSets?.list?.[current.teamSets.on]?.some(Boolean)) {
+        // Selecting another empty template makes the game save the final rendered list.
+        const empty = buttons().find(button => Number(button.dataset.set) !== current.teamSets.on
+          && !current.teamSets.list[Number(button.dataset.set)]?.some(Boolean));
+        if (empty) {
+          select(Number(empty.dataset.set));
+          await sleep(150);
+        }
+      }
+      const savedLists = readSave()?.teamSets?.list;
+      if (!Array.isArray(savedLists)) throw new Error('无法读取已保存的队伍模板');
+      remaining = savedLists.flatMap((members, slot) => members?.some(Boolean) ? [slot] : []);
+      if (remaining.length) {
+        state.errors = ['无法确认这些模板已保存为空：' + remaining.map(slot => slot + 1).join('、')];
+        log('warn', 'templates: empty state not saved', remaining);
+        return;
+      }
+      log('info', 'templates: emptied', filled);
     } catch (e) {
       logError('templates: empty', e);
       state.errors = ['清空模板失败：' + e.message];
+    } finally {
+      state.segments = null; store.set('segments', null);
+      state.segOn = null;
+      state.busy = false;
+      refreshUi();
     }
-    state.busy = false;
-    refreshUi();
   }
 
   /** Manual template switch (Progress screen): a hand pick wins for its segment. */
@@ -4932,7 +4964,7 @@
 
   /** Switch to the prepared template of the segment the run is in (never mid-battle). */
   async function switchSegment() {
-    if (state.switching) return;
+    if (state.switching || state.busy) return;
     const save = readSave();
     const idx = segmentIndex(save);
     if (idx == null || !state.segments?.list?.length) return;
