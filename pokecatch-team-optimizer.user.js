@@ -1,19 +1,22 @@
 // ==UserScript==
-// @name         Poke'Catch Team Optimizer
+// @name         Poke'Catch 队伍优化助手（简体中文）
 // @namespace    pokecatch-helper
-// @version      1.12.2
-// @description  Reads the current chapter events, then builds an optimal team of 6 from the PC with an offense preset, optimizes legendary, elite, underground and raid teams, and prepares per-segment template teams.
+// @version      1.12.2.1
+// @description  模拟章节战斗，从电脑中挑选队伍，并提供传说、精英、地下通道和异色团体战配队。
 // @author       GrumpyOwl
 // @match        https://pokecatch-online.netlify.app/*
 // @match        https://pokecatch-online.pages.dev/*
 // @match        https://pokecatch-online.app/*
-// @updateURL    https://raw.githubusercontent.com/smuglilgoat/pokecatch-helper/main/pokecatch-team-optimizer.user.js
-// @downloadURL  https://raw.githubusercontent.com/smuglilgoat/pokecatch-helper/main/pokecatch-team-optimizer.user.js
+// @homepageURL  https://github.com/BiLboBaGGinss/pokecatch-helper-cn
+// @updateURL    https://raw.githubusercontent.com/BiLboBaGGinss/pokecatch-helper-cn/main/pokecatch-team-optimizer.user.js
+// @downloadURL  https://raw.githubusercontent.com/BiLboBaGGinss/pokecatch-helper-cn/main/pokecatch-team-optimizer.user.js
+// @grant        unsafeWindow
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
 // @connect      pokemondb.net
 // @connect      pokeapi.co
+// @connect      raw.githubusercontent.com
 // @connect      pokecatch-online.pages.dev
 // @run-at       document-idle
 // ==/UserScript==
@@ -27,13 +30,13 @@
    * 0. Small helpers
    * ------------------------------------------------------------------ */
   const SAVE_KEY = 'gachamon-save-v1';
-  const VERSION = '1.12.2';
-  const UPDATE_URL = 'https://raw.githubusercontent.com/smuglilgoat/pokecatch-helper/main/pokecatch-team-optimizer.user.js';
+  const VERSION = '1.12.2.1';
+  const UPDATE_URL = 'https://raw.githubusercontent.com/BiLboBaGGinss/pokecatch-helper-cn/main/pokecatch-team-optimizer.user.js';
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const fmt = n => (Math.round(n * 10) / 10).toLocaleString('en-US');
+  const fmt = n => (Math.round(n * 10) / 10).toLocaleString('zh-CN');
 
   const store = {
     get(key, dflt) {
@@ -162,13 +165,14 @@
     return new Function('__scope', 'with (__scope) { return (' + lit + '); }')(scope);
   }
 
+
   /** Notice when the repo has a newer version: the install itself stays in Tampermonkey's hands. */
   async function checkUpdate() {
     const installed = (typeof GM_info !== 'undefined' && GM_info?.script?.version) || VERSION;
     try {
       const code = await httpGet(UPDATE_URL + '?cb=' + Date.now());
       const repo = (code.match(/@version\s+(\S+)/) || [])[1];
-      if (!repo || repo === installed) { log('debug', 'update: up to date', installed); return; }
+      if (!repo || repo.localeCompare(installed, undefined, { numeric: true }) <= 0) { log('debug', 'update: up to date', installed); return; }
       log('info', 'update: a newer version is on GitHub', { installed, repo });
       state.update = { installed, repo };
       refreshUi();
@@ -2187,7 +2191,6 @@
    *     cleared). Both builders are pure so the selftest can drive them.
    * ------------------------------------------------------------------ */
   const ELITE_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
-  const capText = s => (s ? String(s)[0].toUpperCase() + String(s).slice(1) : '');
 
   /** The dex row of a species or of a form the dex literal leaves out (Kyurem-W, Giratina-O…). */
   function eliteSpecies(data, id) {
@@ -2248,27 +2251,27 @@
     return { type, key: type + ':3', count };
   }
 
-  /** A short English reading of the zone's cond, for the row's needs line. */
+  /** A short reading of the zone's cond, for the row's needs line. */
   function eliteNeeds(zone, data) {
     const name = id => pokeName(data, id);
     const clause = c => {
       if (!c) return '';
       if (Array.isArray(c)) return c.map(clause).filter(Boolean).join(' + ');
       if (c.kind === 'all') return (c.list || []).map(clause).filter(Boolean).join(' + ');
-      if (c.kind === 'any') return (c.list || []).map(clause).filter(Boolean).join(' or ');
-      if (c.kind === 'owns') return (c.ids || []).map(name).join(' + ') + ' caught';
-      if (c.kind === 'league') return 'the ' + capText(c.region) + ' league';
-      if (c.kind === 'dex') return 'the ' + capText(zone.region) + ' dex';
+      if (c.kind === 'any') return (c.list || []).map(clause).filter(Boolean).join(' 或 ');
+      if (c.kind === 'owns') return '已捕获 ' + (c.ids || []).map(name).join('、');
+      if (c.kind === 'league') return '通过' + regionName(c.region) + '联盟';
+      if (c.kind === 'dex') return '完成' + regionName(zone.region) + '图鉴';
       if (c.kind === 'item') return displayItem(c.item);
-      if (c.kind === 'elite') return name(c.zone) + ' Elite ' + (ELITE_ROMAN[c.tier] || c.tier);
-      if (c.kind === 'type') return (/^[aeiou]/i.test(c.type) ? 'an ' : 'a ') + c.type + ' type in the dex';
-      if (c.kind === 'types') return (c.types || []).join('/') + ' types in the dex';
-      if (c.kind === 'count') return c.need + ' caught';
-      if (c.kind === 'tally') return c.need + ' ' + (c.field || 'wins');
+      if (c.kind === 'elite') return name(c.zone) + ' 精英 ' + (ELITE_ROMAN[c.tier] || c.tier);
+      if (c.kind === 'type') return '图鉴中有' + typeName(c.type) + '属性宝可梦';
+      if (c.kind === 'types') return '图鉴中有这些属性：' + displayTypes(c.types);
+      if (c.kind === 'count') return c.need + ' 只已捕获';
+      if (c.kind === 'tally') return c.need + ' ' + displayText(c.field || 'Victoires');
       return '';
     };
     const text = clause(zone.cond);
-    return text ? 'Needs ' + text : 'Base catch only';
+    return text ? '解锁条件：' + text : '捕获普通形态即可';
   }
 
   /** Type effectiveness from the parsed chart (the engine's clamp, without needing the engine). */
@@ -2295,11 +2298,11 @@
     if (pick) {
       const hit = (pick.p.types || []).reduce((best, t) => eliteEff(data, t, boss.types) > eliteEff(data, best, boss.types) ? t : best, pick.p.types?.[0]);
       const hits = eliteEff(data, hit, boss.types);
-      const backText = pick.b === 0 ? 'immune' : pick.b < 1 ? 'resists ×' + pick.b + ' back'
-        : pick.b === 1 ? 'neutral back' : 'trades ×' + pick.b + ' back';
+      const backText = pick.b === 0 ? '免疫反击' : pick.b < 1 ? '承受 ×' + pick.b + ' 反击伤害'
+        : pick.b === 1 ? '承受等倍反击伤害' : '承受 ×' + pick.b + ' 反击伤害';
       return t1.length
-        ? { kind: 'T1', mon: pick.p.zone.id, from: pick.p.zone.id, hits, back: pick.b, text: `Field ${pokeName(data, pick.p.zone.id)} r2: its ${hit} hits ×${hits}, ${backText}` }
-        : { kind: 'T2', mon: pick.p.zone.id, from: pick.p.zone.id, hits, back: pick.b, text: `Field ${pokeName(data, pick.p.zone.id)} r2: resists its STAB, regulars deal the damage` };
+        ? { kind: 'T1', mon: pick.p.zone.id, from: pick.p.zone.id, hits, back: pick.b, text: `派出 ${pokeName(data, pick.p.zone.id)}（精英 II）· ${typeName(hit)}属性伤害 ×${hits}，${backText}` }
+        : { kind: 'T2', mon: pick.p.zone.id, from: pick.p.zone.id, hits, back: pick.b, text: `派出 ${pokeName(data, pick.p.zone.id)}（精英 II）抵抗首领的本系攻击，其余队员负责输出` };
     }
     const types = Object.keys(data.chart || {})
       .map(t => ({ t, e: eliteEff(data, t, boss.types) }))
@@ -2307,7 +2310,7 @@
       .sort((a, b) => b.e - a.e)
       .slice(0, 3)
       .map(x => x.t);
-    return { kind: 'regular', mon: null, types, text: types.length ? `Regular six: lead ${types.join('/')} STAB` : 'Regular six: no type hits ×2, bring bulk' };
+    return { kind: 'regular', mon: null, types, text: types.length ? `普通队伍优先使用${displayTypes(types)}属性的本系招式` : '普通队伍没有两倍克制属性，优先选择耐久高的宝可梦' };
   }
 
   /** The 50 legend zones as one order: lowest score first, as far as the gates allow.
@@ -2802,7 +2805,7 @@
       if (dead()) return false;
       if (ready()) { state.waiting = null; return true; }
       if (state.busy) { await sleep(500); continue; }
-      const cont = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'CONTINUE');
+      const cont = continueButton();
       if (cont) {
         if (dead()) return false;
         cont.click();
@@ -2810,7 +2813,7 @@
         continue;
       }
       const save = readSave();
-      if (save?.adv?.battle) { state.waiting = 'hunt: waiting for the current battle to end…'; await sleep(1000); continue; }
+      if (save?.adv?.battle) { state.waiting = '追踪中：等待当前战斗结束…'; await sleep(1000); continue; }
       const btn = document.querySelector('#side [data-screen="map"]') || document.querySelector('#chapter-btn');
       if (btn) {
         if (dead()) return false;
@@ -3012,7 +3015,7 @@
       Object.assign(this, {
         id: +id, ch: +ch, running: true, attempts: 0, sawFight: false, graceAt: 0,
         loopOn: null, lastRuns: 0, lastNode: 0,
-        status: 'restarting', last: 'starting', working: true
+        status: 'restarting', last: '正在启动', working: true
       });
       const own = this.ch;
       const save = readSave();
@@ -3033,7 +3036,7 @@
         .catch(e => logError('hunt: start', e))
         .finally(() => { if (gen === this.gen) this.working = false; });
     }
-    stop(why = 'stopped', status = 'stopped') {
+    stop(why = '已停止', status = 'stopped') {
       if (!this.running) return;
       const gen = ++this.gen;
       this.running = false;
@@ -3064,19 +3067,19 @@
       const d = huntDecision(save, this, now);
       switch (d.act) {
         case 'stop-caught':
-          this.stop('caught!', 'caught'); return;
+          this.stop('已捕获！', 'caught'); return;
         case 'stop-gone':
-          this.stop('the roamer is no longer out'); return;
+          this.stop('游走宝可梦已离开'); return;
         case 'stop-timer':
-          this.stop('the placement timer is over'); return;
+          this.stop('游走时段已结束'); return;
         case 'stop-event':
-          this.stop('event / legend zone / league / tower active'); return;
+          this.stop('正在进行活动、传说战、联盟或对战塔'); return;
         case 'fight':
           if (!this.sawFight) {
             this.sawFight = true;
             this.graceAt = 0;
             this.status = 'fighting';
-            this.last = 'roamer fight';
+            this.last = '正在与游走宝可梦战斗';
             log('info', 'hunt: roamer fight started', { id: this.id });
             refreshUi();
           }
@@ -3088,7 +3091,7 @@
           this.sawFight = false;
           this.graceAt = 0;
           this.status = 'missed';
-          this.last = `missed (attempt ${this.attempts})`;
+          this.last = `未捕获（第 ${this.attempts} 次尝试）`;
           log('info', 'hunt: missed, restarting', { id: this.id, attempts: this.attempts });
           refreshUi();
           this.working = true;
@@ -3105,7 +3108,7 @@
           this.sawFight = false;
           this.graceAt = 0;
           this.status = 'retarget';
-          this.last = `roamer moved to chapter ${d.ch}`;
+          this.last = `游走宝可梦已移至第 ${d.ch} 章`;
           log('info', 'hunt: roamer moved, following', { id: this.id, ch: d.ch });
           refreshUi();
           this.working = true;
@@ -3127,14 +3130,14 @@
         default:
           if (d.why === 'stale-pass') {
             this.status = 'waiting';
-            this.last = 'pass restarted; roamer still there';
+            this.last = '已重开本轮，游走宝可梦仍在';
             log('info', 'hunt: pass restarted, roamer still on the chapter', { id: this.id, ch: this.ch });
             refreshUi();
           } else if (huntPacing.state(now).resting) {
             this.paced({ why: 'rest' });
           } else if (this.status !== 'waiting') {
             this.status = 'waiting';
-            this.last = 'waiting for the roamer encounter';
+            this.last = '等待遇到游走宝可梦';
             log('info', 'hunt: waiting for the roamer encounter', { id: this.id, ch: this.ch });
             refreshUi();
           }
@@ -3149,7 +3152,7 @@
     paced(pace) {
       const resting = pace.why === 'rest';
       const status = resting ? 'resting (server pacing)' : 'waiting';
-      const last = resting ? 'auto-resume after 10 min' : 'waiting for the server pacing window';
+      const last = resting ? '10 分钟后自动继续' : '等待下一次可重开的时间';
       if (this.status === status && this.last === last) return;
       this.status = status;
       this.last = last;
@@ -3164,7 +3167,7 @@
         if (!pace.ok) { this.paced(pace); return; }
       }
       this.status = 'restarting';
-      this.last = `restarting chapter ${ch}`;
+      this.last = `正在重开第 ${ch} 章`;
       refreshUi();
       const res = await restartChapterViaMap(ch, this.id, () => gen === this.gen, save => {
         const at = save?.roam?.at?.[this.id];
@@ -3184,17 +3187,17 @@
         this.lastRuns = res.runs ?? 0;
         this.lastNode = 0;
         this.status = 'waiting';
-        this.last = `chapter ${ch} restarted${res.loopSet != null || res.loopWas ? ' · loop on' : ''}`;
+        this.last = `第 ${ch} 章已重开${res.loopSet != null || res.loopWas ? ' · 已开启循环' : ''}`;
         refreshUi();
         return;
       }
-      if (res.why === 'timer') { this.stop('the placement timer is over'); return; }
-      if (res.why === 'gone') { this.stop('the roamer is no longer out'); return; }
-      if (res.why === 'event') { this.stop('event / legend zone / league / tower active'); return; }
+      if (res.why === 'timer') { this.stop('游走时段已结束'); return; }
+      if (res.why === 'gone') { this.stop('游走宝可梦已离开'); return; }
+      if (res.why === 'event') { this.stop('正在进行活动、传说战、联盟或对战塔'); return; }
       if (res.why === 'moved' && res.ch != null && res.ch !== ch) {
         this.ch = res.ch;
         this.status = 'retarget';
-        this.last = `roamer moved to chapter ${res.ch}`;
+        this.last = `游走宝可梦已移至第 ${res.ch} 章`;
         log('info', 'hunt: roamer moved, following', { id: this.id, ch: res.ch });
         refreshUi();
         const go = this.loopOn != null && this.loopOn !== res.ch
@@ -3203,13 +3206,13 @@
         return go;
       }
       if (res.why === 'button' || res.why === 'row') {
-        this.stop('chapter not reachable on the map');
+        this.stop('无法从进度页面进入该章节');
         return;
       }
       // transient (map/battle/verify): force the next poll down the restart path again
       this.ch = null;
       this.status = 'waiting';
-      this.last = first ? 'restart failed; retrying' : 'waiting to retry the restart';
+      this.last = first ? '重开失败，正在重试' : '等待重试';
       log('warn', 'hunt: restart failed, retrying', { ch, why: res.why });
       refreshUi();
     }
@@ -3219,7 +3222,7 @@
     }
     warnLoopStuck(gen) {
       if (gen !== this.gen) return;
-      this.last = 'loop still on — turn it off on the map';
+      this.last = '章节循环仍开启，可在进度页面关闭';
       refreshUi();
     }
     /** Turn a script-set chapter loop off; returns false when it stays on (or the chain is stale). */
@@ -3249,9 +3252,9 @@
     if (!cond || typeof cond !== 'object') return null;
     const needs = [];
     if (Array.isArray(cond.owns) && !cond.owns.every(id => ownsSpecies(save, +id)))
-      needs.push('owns ' + cond.owns.map(id => '#' + id).join(', '));
-    if (cond.badge && !(save?.adv?.badges || []).includes(cond.badge)) needs.push('badge ' + cond.badge);
-    return needs.length ? 'needs ' + needs.join(' · ') : null;
+      needs.push('拥有 ' + cond.owns.map(displayName).join('、'));
+    if (cond.badge && !(save?.adv?.badges || []).includes(cond.badge)) needs.push(displayText(cond.badge) + ' 徽章');
+    return needs.length ? '需要 ' + needs.join(' · ') : null;
   }
 
   /**
@@ -3371,9 +3374,9 @@
       const gen = ++this.gen;
       Object.assign(this, {
         target, running: true, attempts: 0, loopOn: null,
-        status: 'restarting', last: 'starting', working: true
+        status: 'restarting', last: '正在启动', working: true
       });
-      if (state.hunt?.running) state.hunt.stop('zone looper started');
+      if (state.hunt?.running) state.hunt.stop('已开始刷取道具');
       const own = target.ch;
       const save = readSave();
       if (save?.adv) {
@@ -3388,12 +3391,12 @@
       this.timer = setInterval(() => { this.poll().catch(e => logError('loop: poll', e)); }, 700);
       const stale = [...HUNT_LOOPS].filter(old => old !== own);
       this.drainOwned(stale, gen)
-        .then(stuck => this.restart(own, true, gen, false, 'starting')
+        .then(stuck => this.restart(own, true, gen, false, '正在启动')
           .then(() => { if (stuck != null) this.warnLoopStuck(gen); }))
         .catch(e => logError('loop: start', e))
         .finally(() => { if (gen === this.gen) this.working = false; });
     }
-    stop(why = 'stopped', status = 'stopped') {
+    stop(why = '已停止', status = 'stopped') {
       if (!this.running) return;
       const gen = ++this.gen;
       this.running = false;
@@ -3422,25 +3425,25 @@
       const d = loopDecision(save, this, plan, Date.now());
       switch (d.act) {
         case 'stop-obtained':
-          this.stop('item obtained!', 'done');
+          this.stop('已获得道具！', 'done');
           return;
         case 'stop-event':
-          this.stop('event / legend zone / league / tower active');
+          this.stop('正在进行活动、传说战、联盟或对战塔');
           return;
         case 'wait-paused':
-          this.setWait('adventure paused');
+          this.setWait('冒险已暂停');
           break;
         case 'wait-phase':
-          this.setWait('waiting for night/day/low tide');
+          this.setWait('等待白天、夜晚或退潮条件满足');
           break;
         case 'restart-drift':
         case 'restart-zone':
         case 'restart-fruitless': {
           const pace = huntPacing.canRestart();
           if (!pace.ok) { this.paced(pace); break; }
-          const reason = d.act === 'restart-drift' ? 'chapter drifted, restarting'
-            : d.act === 'restart-zone' ? 'zone done, restarting'
-              : 'no drop this pass, restarting';
+          const reason = d.act === 'restart-drift' ? '已离开目标章节，正在重开'
+            : d.act === 'restart-zone' ? '区域已完成，正在重开'
+              : '本轮未掉落，正在重开';
           this.status = 'restarting';
           this.last = reason;
           refreshUi();
@@ -3451,9 +3454,9 @@
           break;
         }
         default:
-          if (this.status !== 'waiting' || this.last === 'waiting to retry the restart') {
+          if (this.status !== 'waiting' || this.last === '等待重试') {
             this.status = 'waiting';
-            this.last = 'waiting for the zone';
+            this.last = '等待进入目标区域';
             refreshUi();
           }
       }
@@ -3469,7 +3472,7 @@
     paced(pace) {
       const resting = pace.why === 'rest';
       const status = resting ? 'resting (server pacing)' : 'waiting';
-      const last = resting ? 'auto-resume after 10 min' : 'waiting for the server pacing window';
+      const last = resting ? '10 分钟后自动继续' : '等待下一次可重开的时间';
       if (this.status === status && this.last === last) return;
       this.status = status;
       this.last = last;
@@ -3485,7 +3488,7 @@
       }
       this.attempts++;
       this.status = 'restarting';
-      this.last = reason || `restarting chapter ${ch}`;
+      this.last = reason || `正在重开第 ${ch} 章`;
       refreshUi();
       const res = await restartChapterViaMap(ch, null, () => gen === this.gen, save => {
         if (save?.adv?.event || save?.adv?.zone || save?.adv?.league || save?.adv?.tower) return { why: 'event' };
@@ -3497,15 +3500,15 @@
       else if (res.loopWas && HUNT_LOOPS.has(ch)) this.loopOn = ch;
       if (res.ok) {
         this.status = 'waiting';
-        this.last = `chapter ${ch} restarted${res.loopSet != null || res.loopWas ? ' · loop on' : ''}`;
+        this.last = `第 ${ch} 章已重开${res.loopSet != null || res.loopWas ? ' · 已开启循环' : ''}`;
         refreshUi();
         return;
       }
-      if (res.why === 'event') { this.stop('event / legend zone / league / tower active'); return; }
-      if (res.why === 'button' || res.why === 'row') { this.stop('chapter not reachable on the map'); return; }
+      if (res.why === 'event') { this.stop('正在进行活动、传说战、联盟或对战塔'); return; }
+      if (res.why === 'button' || res.why === 'row') { this.stop('无法从进度页面进入该章节'); return; }
       // transient (map/battle/verify): the next poll retries after the pacing window
       this.status = 'waiting';
-      this.last = first ? 'restart failed; retrying' : 'waiting to retry the restart';
+      this.last = first ? '重开失败，正在重试' : '等待重试';
       log('warn', 'loop: restart failed, retrying', { ch, why: res.why });
       refreshUi();
     }
@@ -3514,7 +3517,7 @@
     }
     warnLoopStuck(gen) {
       if (gen !== this.gen) return;
-      this.last = 'loop still on — turn it off on the map';
+      this.last = '章节循环仍开启，可在进度页面关闭';
       refreshUi();
     }
   }
@@ -3694,27 +3697,27 @@
     if (id == null) return '';
     if (data?.species?.[id]) return displayName(id);
     const form = data?.forms?.[id];
-    if (form) return displayName(form.base) + ' · ' + englishText(form.form);
+    if (form) return displayName(form.base) + ' · ' + displayText(form.form);
     const u = UNOWN_IDS.indexOf(id);
-    if (u > 0) return 'Unown ' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!?'[u - 1];
+    if (u > 0) return '未知图腾 ' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!?'[u - 1];
     return '#' + id;
   }
 
   /** Conditions for one source (or a static stage), in the same any-of reading the game uses. */
   const condsText = src => {
-    if (!src) return 'any weather';
+    if (!src) return '不限天气';
     if (Array.isArray(src.weathers) || Array.isArray(src.phases)) {
-      if (src.seasons?.length) return src.seasons.join('/');
-      const pos = [...(src.phases || []), ...(src.weathers || [])].join('/');
+      if (src.seasons?.length) return src.seasons.map(weatherName).join('／');
+      const pos = [...(src.phases || []), ...(src.weathers || [])].map(weatherName).join('／');
       const need = src.notPhase === 'day' ? 'night' : src.notPhase === 'night' ? 'day' : null;
-      return [pos, need && !src.phases?.includes(need) ? need : null].filter(Boolean).join(' · ') || 'any weather';
+      return [pos, need && !src.phases?.includes(need) ? weatherName(need) : null].filter(Boolean).join(' · ') || '不限天气';
     }
-    return [src.skies?.join('/'), src.phase, src.seasons?.join('/')].filter(Boolean).join(' · ') || 'any weather';
+    return [src.skies?.map(weatherName).join('／'), src.phase && weatherName(src.phase), src.seasons?.map(weatherName).join('／')].filter(Boolean).join(' · ') || '不限天气';
   };
   const stageConds = stage => {
-    if (!stage) return 'any weather';
+    if (!stage) return '不限天气';
     const list = stage.sources ? stage.sources.map(condsText) : [condsText(stage)];
-    return [...new Set(list)].join(' or ') || 'any weather';
+    return [...new Set(list)].join(' 或 ') || '不限天气';
   };
 
   /**
@@ -3795,13 +3798,13 @@
       let why = '';
       if (!e.stage) {
         const locked = e.wildLocked.filter(q => !gifts[q]);
-        why = e.static && !locked.length ? 'one-time encounter burned, no wild path'
-          : 'quest ' + (locked.join('/') || '?') + ' not unlocked';
+        why = e.static && !locked.length ? '一次性遭遇已结束，且无法在野外遇到'
+          : '尚未解锁任务 ' + (locked.join('／') || '?');
       } else if (e.stage === e.static) {
         const missing = (e.static.caught || []).filter(id => !save.dex?.[id]);
-        if (missing.length) why = 'needs ' + missing.map(id => '#' + id + ' ' + displayName(id)).join(', ');
-        else if (e.static.needs && (save.items?.[e.static.needs] || 0) < e.static.needN) why = 'needs ' + e.static.needN + ' ' + displayItem(e.static.needs);
-        else if (e.static.after && !gifts[e.static.after]) why = 'after ' + e.static.after;
+        if (missing.length) why = '需要 ' + missing.map(id => '#' + id + ' ' + displayName(id)).join(', ');
+        else if (e.static.needs && (save.items?.[e.static.needs] || 0) < e.static.needN) why = '需要 ' + e.static.needN + ' ' + displayItem(e.static.needs);
+        else if (e.static.after && !gifts[e.static.after]) why = '需先完成 ' + e.static.after;
       }
       e.blocked = !!why;
       e.why = why;
@@ -3838,7 +3841,7 @@
     if (!stage) {
       const burned = !!(t.static?.once && save.adv.gifts?.[t.static.once]);
       const locked = (t.wildLocked || []).filter(q => !save.adv.gifts?.[q]);
-      if (!burned || locked.length) return { act: 'stop-locked', why: 'quest ' + (locked.join('/') || '?') + ' not unlocked' };
+      if (!burned || locked.length) return { act: 'stop-locked', why: '尚未解锁任务 ' + (locked.join('／') || '?') };
       return { act: 'stop-burned' };
     }
     const mode = stage === t.static ? 'static' : 'wild';
@@ -3880,7 +3883,7 @@
       const gen = ++this.gen;
       Object.assign(this, {
         target, running: true, hunting: false, resume: null, attempts: 0, sawFight: false, graceAt: 0,
-        loopOn: null, status: 'watching', last: 'watching the weather', working: false,
+        loopOn: null, status: 'watching', last: '正在监测天气', working: false,
       });
       const save = readSave();
       if (save?.adv) {
@@ -3892,7 +3895,7 @@
       this.timer = setInterval(() => { this.poll().catch(e => logError('poke: poll', e)); }, 700);
       this.poll().catch(e => logError('poke: poll', e));
     }
-    stop(why = 'stopped', status = 'stopped') {
+    stop(why = '已停止', status = 'stopped') {
       if (!this.running) return;
       const gen = ++this.gen;
       this.running = false;
@@ -3931,7 +3934,7 @@
         this.sawFight = true;
         this.graceAt = 0;
         this.status = 'fighting';
-        this.last = 'waiting for the capture';
+        this.last = '等待捕获结果';
         log('info', 'poke: target battle', { id: this.target.id, kind: save.adv.battle.kind });
         refreshUi();
       }
@@ -3939,15 +3942,15 @@
       const d = pokeDecision(save, this, now);
       switch (d.act) {
         case 'stop-caught':
-          this.stop('caught!', 'caught'); return;
+          this.stop('已捕获！', 'caught'); return;
         case 'stop-event':
-          this.stop('event / legend zone / league / tower active'); return;
+          this.stop('正在进行活动、传说战、联盟或对战塔'); return;
         case 'stop-burned':
-          this.stop('the one-time encounter is burned and no wild path is left'); return;
+          this.stop('一次性遭遇已结束，且无法在野外遇到'); return;
         case 'stop-locked':
-          this.stop(d.why || 'the wild pool is still locked'); return;
+          this.stop(d.why || '野外遭遇尚未解锁'); return;
         case 'wait-paused':
-          this.setWait('adventure paused'); break;
+          this.setWait('冒险已暂停'); break;
         case 'fight':
           break;
         case 'resolve-missed': {
@@ -3959,7 +3962,7 @@
           this.sawFight = false;
           this.graceAt = 0;
           this.status = 'missed';
-          this.last = `missed (attempt ${this.attempts})`;
+          this.last = `未捕获（第 ${this.attempts} 次尝试）`;
           log('info', 'poke: missed, restarting', { id: this.target.id, attempts: this.attempts });
           refreshUi();
           this.working = true;
@@ -3975,14 +3978,14 @@
           if (!pace.ok) { this.paced(pace); break; }
           if (d.act === 'start') {
             // the window is open: take the map over now, not while watching
-            if (state.hunt?.running) state.hunt.stop('pokémon hunter started');
-            if (state.loop?.running) { this.resume = state.loop.target; state.loop.stop('pokémon hunter started'); }
+            if (state.hunt?.running) state.hunt.stop('已开始寻找特殊宝可梦');
+            if (state.loop?.running) { this.resume = state.loop.target; state.loop.stop('已开始寻找特殊宝可梦'); }
             this.hunting = true;
           }
           this.status = 'restarting';
-          this.last = d.act === 'start' ? `window open, restarting chapter ${this.target.ch}`
-            : d.act === 'restart-drift' ? 'chapter drifted, restarting'
-              : 'no special encounter this pass, restarting';
+          this.last = d.act === 'start' ? `出现时段已开始，正在重开第 ${this.target.ch} 章`
+            : d.act === 'restart-drift' ? '已离开目标章节，正在重开'
+              : '本轮未触发特殊遭遇，正在重开';
           refreshUi();
           this.working = true;
           this.restart(this.target.ch, false, gen, true)
@@ -3994,7 +3997,7 @@
           await this.toWatch(gen);
           break;
         default:
-          if (this.hunting) this.setWait('waiting for the special encounter');
+          if (this.hunting) this.setWait('等待特殊遭遇');
           else this.setWatch(now);
       }
     }
@@ -4031,8 +4034,8 @@
       const cur = this.weather || weatherAt(state.data, readSave(), t, now) || 'clear';
       const w = this.window;
       const conds = w?.src ? condsText(w.src) : stageConds(t.stage);
-      const when = w ? hhmm(new Date(w.from)) + ' (in ' + Math.max(0, Math.ceil((w.from - now) / 60000)) + ' min)' : 'no window in 3 days';
-      const text = `watching · now ${cur} · next ${conds} ${when}`;
+      const when = w ? hhmm(new Date(w.from)) + '（还有 ' + Math.max(0, Math.ceil((w.from - now) / 60000)) + ' 分钟）' : '未来 3 天没有出现时段';
+      const text = `正在监测 · 当前${weatherName(cur)} · 下次出现条件为${conds} ${when}`;
       if (this.status === 'watching' && this.last === text) return;
       this.status = 'watching';
       this.last = text;
@@ -4050,7 +4053,7 @@
     paced(pace) {
       const resting = pace.why === 'rest';
       const status = resting ? 'resting (server pacing)' : 'waiting';
-      const last = resting ? 'auto-resume after 10 min' : 'waiting for the server pacing window';
+      const last = resting ? '10 分钟后自动继续' : '等待下一次可重开的时间';
       if (this.status === status && this.last === last) return;
       this.status = status;
       this.last = last;
@@ -4065,7 +4068,7 @@
         if (!pace.ok) { this.paced(pace); return; }
       }
       this.status = 'restarting';
-      this.last = `restarting chapter ${ch}`;
+      this.last = `正在重开第 ${ch} 章`;
       refreshUi();
       const res = await restartChapterViaMap(ch, this.target.id, () => gen === this.gen, save => {
         if (save?.adv?.event || save?.adv?.zone || save?.adv?.league || save?.adv?.tower) return { why: 'event' };
@@ -4079,15 +4082,15 @@
         this.sawFight = false;
         this.graceAt = 0;
         this.status = this.hunting ? 'waiting' : 'watching';
-        this.last = `chapter ${ch} restarted${res.loopSet != null || res.loopWas ? ' · loop on' : ''}`;
+        this.last = `第 ${ch} 章已重开${res.loopSet != null || res.loopWas ? ' · 已开启循环' : ''}`;
         refreshUi();
         return;
       }
-      if (res.why === 'event') { this.stop('event / legend zone / league / tower active'); return; }
-      if (res.why === 'button' || res.why === 'row') { this.stop('chapter not reachable on the map'); return; }
+      if (res.why === 'event') { this.stop('正在进行活动、传说战、联盟或对战塔'); return; }
+      if (res.why === 'button' || res.why === 'row') { this.stop('无法从进度页面进入该章节'); return; }
       // transient (map/battle/verify): the next poll retries after the pacing window
       this.status = this.hunting ? 'waiting' : 'watching';
-      this.last = first ? 'restart failed; retrying' : 'waiting to retry the restart';
+      this.last = first ? '重开失败，正在重试' : '等待重试';
       log('warn', 'poke: restart failed, retrying', { ch, why: res.why });
       refreshUi();
     }
@@ -4096,7 +4099,7 @@
     }
     warnLoopStuck(gen) {
       if (gen !== this.gen) return;
-      this.last = 'loop still on — turn it off on the map';
+      this.last = '章节循环仍开启，可在进度页面关闭';
       refreshUi();
     }
   }
@@ -4110,13 +4113,13 @@
     log('debug', 'team screen: opening');
     for (let i = 0; i < tries; i++) {
       if (ready()) { state.waiting = null; return true; }
-      const cont = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'CONTINUE');
+      const cont = continueButton();
       if (cont) { log('debug', 'team screen: resuming the game'); cont.click(); await sleep(500); continue; }
       // the game refuses to switch screens while a battle runs: wait for it to end
       const save = readSave();
-      if (save?.adv?.battle) { state.waiting = 'waiting for the current battle to end…'; await sleep(1000); continue; }
-      const nav = document.querySelector('#side [data-screen="team"]');
-      const btn = nav || [...document.querySelectorAll('button')].find(b => b.textContent.trim().toLowerCase() === 'team/pc');
+      if (save?.adv?.battle) { state.waiting = '等待当前战斗结束…'; await sleep(1000); continue; }
+      const nav = document.querySelector('#side [data-screen="team"], #tabs [data-screen="team"]');
+      const btn = nav || [...document.querySelectorAll('button')].find(b => ['team/pc', 'équipe/pc', '队伍/电脑', '隊伍/電腦', gameText('Équipe/PC').toLowerCase()].includes(b.textContent.trim().toLowerCase()));
       if (btn) { btn.click(); await sleep(600); }
       else await sleep(300);
     }
@@ -4136,7 +4139,7 @@
     if (!mon) return null;
     const input = document.querySelector('#pc-search');
     if (!input) return null;
-    input.value = displayName(mon.id);
+    input.value = gameName(mon.id);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(500);
     return pcCellFor(uid);
@@ -4166,11 +4169,11 @@
 
   async function applyTeam(team) {
     log('info', 'apply: start', { mons: team.length });
-    if (!await gotoTeamScreen()) { state.waiting = null; return { ok: false, error: 'team screen not available' }; }
-    if (!readSave()) return { ok: false, error: 'no save' };
+    if (!await gotoTeamScreen()) { state.waiting = null; return { ok: false, error: '无法打开队伍界面' }; }
+    if (!readSave()) return { ok: false, error: '找不到存档' };
     const desired = team.slice(0, 6).map(t => t.mon.uid);
     const slotEls = () => $$('#team-slots .slot');
-    if (slotEls().length < 6) return { ok: false, error: 'team slots not found' };
+    if (slotEls().length < 6) return { ok: false, error: '找不到队伍栏位' };
     let done = 0, same = 0;
     for (let i = 0; i < desired.length; i++) {
       const uid = desired[i];
@@ -4180,7 +4183,7 @@
       const from = teamUids.indexOf(uid);
       const slots = slotEls();
       if (!slots[i]) continue;
-      // already in the team -> swap the two slots, otherwise pull it from the PC
+      // 已在队伍中 -> swap the two slots, otherwise pull it from the PC
       const cell = from >= 0 ? slots[from] : await findPcCell(uid, cur);
       if (!cell) { log('warn', 'apply: mon not found in the PC', { slot: i, uid }); await clearPcSearch(); continue; }
       dragToSlot(cell, slots[i]);
@@ -4230,7 +4233,7 @@
     let cell = await findPcCell(uid, readSave() || { mons: [] });
     if (!cell) {
       await clearPcSearch();
-      // already in the team: open its slot instead
+      // 已在队伍中: open its slot instead
       cell = document.querySelector(`#team-slots .slot[data-uid="${uid}"]`);
     }
     if (!cell) return false;
@@ -4252,9 +4255,9 @@
     const head = headEl?.querySelector('h2');
     if (!head || !state.data?.cfg?.RAID) return null;
     const txt = head.textContent.replace(/\s+/g, ' ').trim();
-    if (!/raid/i.test(txt)) return null;
+    if (!/raid|团体战|團體戰/i.test(txt)) return null;
     // the boss sprite in the header carries its dex id — the h2 name is localized, the id is not
-    const m = txt.match(/\b(?:vs|contre)\s+(.+)$/i);
+    const m = txt.match(/(?:\b(?:vs\.?|contre)\s+|[对對]\s*)(.+)$/i);
     const id = +(headEl.querySelector('img[data-id]')?.dataset.id || 0) || (m ? speciesIdByName(m[1].trim()) : null);
     if (!id || !state.data.species[id]) return null;
     return { id, name: state.data.species[id].name };
@@ -4311,7 +4314,7 @@
       const dps = raidDps({ id, level: Math.min(mine?.level ?? 100, 100), shiny: !!mine?.shiny }, boss);
       const tag = document.createElement('span');
       tag.className = 'pcopt-atk';
-      tag.textContent = 'atk ' + (dps >= 1000 ? (dps / 1000).toFixed(1) + 'k' : Math.round(dps));
+      tag.textContent = '伤害 ' + (dps >= 1000 ? (dps / 1000).toFixed(1) + 'k' : Math.round(dps));
       tag.style.cssText = 'position:absolute;left:3px;top:3px;font-size:15px;padding:2px 7px;border-radius:4px;background:color-mix(in srgb,var(--c) 72%,#000c);color:#fff;z-index:2';
       card.style.position = 'relative';
       card.prepend(tag);
@@ -4331,7 +4334,7 @@
       row.dataset.pcoptDps = String(Math.round(dps));
       const tag = document.createElement('span');
       tag.className = 'pcopt-atk';
-      tag.textContent = 'atk ' + (dps >= 1000 ? (dps / 1000).toFixed(1) + 'k' : Math.round(dps));
+      tag.textContent = '伤害 ' + (dps >= 1000 ? (dps / 1000).toFixed(1) + 'k' : Math.round(dps));
       tag.style.cssText = 'position:absolute;right:-3px;bottom:-3px;font-size:15px;padding:2px 6px;border-radius:4px;background:color-mix(in srgb,var(--c) 72%,#000c);color:#fff;z-index:2;pointer-events:none';
       const port = row.querySelector('.ra-port') || row;
       port.style.position = 'relative';
@@ -4381,7 +4384,7 @@
     }));
     const myDps = picks.dps;
     log('debug', 'raid: dps check', { myDps, perMon: team.map(t => [t.mon.id, Math.round(t.dps * 10) / 10]), levels: team.map(t => t.mon.level), alive: team.map(t => Math.round(t.alive * 10) / 10), bossHp: boss.maxHp, hpPower: boss.hpPower, dmgMult: boss.dmgMult });
-    state.evtOdds = { key: 'raid:' + rc.id, text: `team dps ${myDps >= 1000 ? (myDps / 1000).toFixed(1) + 'k' : Math.round(myDps)} · ${displayName(rc.id)} ${Math.round(boss.maxHp / Math.max(1, myDps))} rounds` };
+    state.evtOdds = { key: 'raid:' + rc.id, text: `队伍每回合伤害 ${myDps >= 1000 ? (myDps / 1000).toFixed(1) + 'k' : Math.round(myDps)} · ${displayName(rc.id)} ${Math.round(boss.maxHp / Math.max(1, myDps))} 回合` };
     log('info', 'raid: fastest clear', { boss: displayName(rc.id), picks: team.map(t => displayName(t.mon.id) + ' ' + Math.round(t.dps || 0)) });
     await applyToEventPicker(team);
     // allies: walk the game's ally slots and take the best row of each modal
@@ -4415,7 +4418,7 @@
     const walkDps = allyDps.reduce((a, b) => a + b, 0);
     const allyTotal = Math.max(walkDps, slotDps());
     const total = myDps + allyTotal;
-    state.evtOdds = { key: 'raid:' + rc.id, text: `team dps ${total >= 1000 ? (total / 1000).toFixed(1) + 'k' : Math.round(total)} (mine ${Math.round(myDps)} + allies ${Math.round(allyTotal)}) · ${displayName(rc.id)} ${Math.round(boss.maxHp / Math.max(1, total))} rounds to break` };
+    state.evtOdds = { key: 'raid:' + rc.id, text: `队伍每回合伤害 ${total >= 1000 ? (total / 1000).toFixed(1) + 'k' : Math.round(total)}（我的队伍 ${Math.round(myDps)} ＋ 同伴 ${Math.round(allyTotal)}） · ${displayName(rc.id)} ${Math.round(boss.maxHp / Math.max(1, total))} 回合击败` };
     refreshUi();
   }
 
@@ -4423,9 +4426,10 @@
    * 8c. Inside the game: my controls next to its own "Optimize" button
    * ------------------------------------------------------------------ */
   function speciesIdByName(name) {
-    const lang = i18n();
-    for (const [k, v] of Object.entries(lang?.pokemon || {})) {
-      if ((Array.isArray(v) ? v[0] : v) === name) return +k;
+    for (const lang of new Set([gameLanguage(), CN])) {
+      for (const [id, value] of Object.entries(languageData(lang)?.pokemon || {})) {
+        if (firstName(value) === name) return +id;
+      }
     }
     for (const [k, sp] of Object.entries(state.data?.species || {})) {
       if (sp.name === name) return +k;
@@ -4435,7 +4439,7 @@
 
   /** The elite tier a picker header names: "Elite I vs Zapdos", "Élite 1 contre Zapdos". 0 outside elite. */
   function eliteTier(txt) {
-    const m = txt.match(/(?:é|e)lite\s*([IVX]+|\d+)\b/i);
+    const m = txt.match(/(?:[ée]lite|精英)\s*([IVX]+|\d+)(?![A-Z0-9])/i);
     if (!m) return 0;
     const roman = { I: 1, V: 5, X: 10 };
     if (/^\d+$/.test(m[1])) return +m[1];
@@ -4451,7 +4455,7 @@
     const head = headEl?.querySelector('h2');
     if (!head || !state.legends || !state.data) return null;
     const txt = head.textContent.replace(/\s+/g, ' ').trim();
-    const m = txt.match(/\b(?:contre|vs\.?)\s+(.+)$/i);
+    const m = txt.match(/(?:\b(?:vs\.?|contre)\s+|[对對]\s*)(.+)$/i);
     // same as raids: the header sprite carries the boss id, the name is localized
     const id = +(headEl.querySelector('img[data-id]')?.dataset.id || 0) || (m ? speciesIdByName(m[1].trim()) : null);
     if (id == null) return null;
@@ -4468,14 +4472,14 @@
     const U = state.data?.cfg?.UNDERGROUND;
     if (!head || !U) return null;
     const txt = head.textContent.replace(/\s+/g, ' ').trim();
-    if (!/souterrain|underground/i.test(txt)) return null;
+    if (!/souterrain|underground|地下通道/i.test(txt)) return null;
     const label = headEl.querySelector('.ug-theme')?.textContent.trim() || '';
     const themes = U.THEMES || [];
     const badges = [...headEl.querySelectorAll('.ug-foes .type[data-type]')].map(el => el.dataset.type);
     const theme = (badges.length ? themes.find(t => (t.types || []).length === badges.length && t.types.every(x => badges.includes(x))) : null)
-      || themes.find(t => t.name === label) || themes.find(t => t.key === label) || null;
+      || themes.find(t => t.name === label || gameText(t.name) === label) || themes.find(t => t.key === label) || null;
     // the picker's team key is "under:<bay>"; the header names the bay from 1
-    const bay = (txt.match(/(?:équipe|equipe|team)\s*(\d+)/i) || [])[1];
+    const bay = (txt.match(/(?:équipe|equipe|team|队伍|隊伍)\s*(\d+)/i) || [])[1];
     return theme ? { theme, size: U.TEAM ?? 3, eventKey: bay ? 'under:' + (+bay - 1) : null } : null;
   }
 
@@ -4502,11 +4506,11 @@
 
   function oddsText(o) {
     if (!o) return '';
-    if (o.winChance < 0.02) return `win ~0% · cannot win with this team yet`;
-    return `win ${Math.max(1, Math.round(o.winChance * 100))}% · ${o.rounds} rounds ≈ ${fmtTime(o.runMs)}/run`
-      + ` · catch ${(o.pCatch * 100).toFixed(1)}%/run`
-      + ` · ~${o.attempts < 10 ? o.attempts.toFixed(1) : Math.round(o.attempts)} runs ≈ ${fmtTime(o.totalMs)}`
-      + (o.attempts > (state.data?.cfg?.RAID_PITY ?? 150) * 0.9 ? ' (pity)' : '');
+    if (o.winChance < 0.02) return `胜率约 0% · 当前队伍难以取胜`;
+    return `胜率 ${Math.max(1, Math.round(o.winChance * 100))}% · ${o.rounds} 回合 ≈ ${fmtTime(o.runMs)}／次`
+      + ` · 单次捕获率 ${(o.pCatch * 100).toFixed(1)}%`
+      + ` · ~${o.attempts < 10 ? o.attempts.toFixed(1) : Math.round(o.attempts)} 次 ≈ ${fmtTime(o.totalMs)}`
+      + (o.attempts > (state.data?.cfg?.RAID_PITY ?? 150) * 0.9 ? '（接近保底）' : '');
   }
 
   /** Drag a PC cell of the game's picker into one of its team slots. */
@@ -4521,12 +4525,12 @@
       const slot = $$('#evt-team .slot')[i];
       if (!slot) break;
       if (slot.dataset.uid === uid) { done++; continue; }        // already in that slot
-      // already in the team -> drag its slot; otherwise pull it from the PC
+      // 已在队伍中 -> drag its slot; otherwise pull it from the PC
       let cell = $$('#evt-team .slot').find(s => s.dataset.uid === uid)
         || document.querySelector(`#evt-pc .pc-cell[data-uid="${uid}"]`);
       if (!cell && input) {
         const mon = monByUid(readSave(), uid);
-        input.value = mon ? displayName(mon.id) : '';
+        input.value = mon ? gameName(mon.id) : '';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await sleep(450);
         cell = document.querySelector(`#evt-pc .pc-cell[data-uid="${uid}"]`);
@@ -4582,77 +4586,93 @@
     return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   }
 
-  /** Names in the language the game is running in (the bundle only ships the French ones). */
-  function i18n() {
-    const data = window.I18N_DATA || {};
-    return Object.values(data)[0] || null;
+  const CN = 'zh-Hans';
+  const localePacks = new Map();
+  const gameLanguage = () => document.documentElement.lang || 'fr';
+  const pageWindow = typeof unsafeWindow === 'undefined' ? window : unsafeWindow;
+  const firstName = value => Array.isArray(value) ? value[0] : value;
+
+  function languageData(lang) {
+    return localePacks.get(lang)?.I18N_DATA?.[lang] || pageWindow.I18N_DATA?.[lang];
   }
-  /** The game ships an English pack even in other languages: use it for every name. */
-  function englishData() {
-    return (window.I18N_DATA || {}).en || null;
+
+  function languageStrings(lang) {
+    return localePacks.get(lang)?.I18N?.[lang] || pageWindow.I18N?.[lang] || pageWindow.I18n?.[lang];
   }
-  async function ensureEnglish() {
-    if (englishData()) return true;
-    const load = async url => {
-      const code = await httpGet(url);
-      // eval in this scope: the pack sets window.I18N_DATA, which the Tampermonkey sandbox
-      // cannot read back from the page — a page <script> would make the names unreachable
-      (0, eval)(code);
-      return url;
-    };
+
+  // Load the same data as the game, keeping it separate from the page's selected language.
+  async function loadLanguage(lang) {
+    if (lang === 'fr' || languageData(lang)) return;
     try {
-      // the page may already carry the pack, else a cached URL, else the boot manifest lists every language bundle
-      const onPage = document.querySelector('script[src*="lang-en"]')?.src;
-      if (onPage) await load(onPage);
-      else {
-        const bundle = bundleUrl();
-        const base = bundle || location.href;
-        const cacheKey = 'enPack:' + bundle;
-        let loaded = false;
-        const cached = store.get(cacheKey, null);
-        if (cached) {
-          try { await load(cached); loaded = !!englishData(); } catch { loaded = false; }
-          if (!loaded) store.set(cacheKey, null);
-        }
-        if (!loaded) {
-          const boot = await httpGet(new URL('/boot.js', base).href);
-          const m = boot.match(/bundle\/(lang-en\.[0-9a-z]+\.js)/);
-          if (!m) { log('warn', 'names: no English pack in the boot manifest'); return false; }
-          const url = new URL('/bundle/' + m[1], base).href;
-          await load(url);
-          store.set(cacheKey, url);
-        }
+      const onPage = [...document.scripts].map(script => script.src)
+        .find(src => src.includes('/lang-' + lang + '.'));
+      const base = bundleUrl() || location.href;
+      const boot = onPage || pageWindow.LANG_FILES?.[lang]?.[0] ? '' : await httpGet(new URL('/boot.js', base).href);
+      const files = boot.match(/(?:https:\/\/[^"'\s]+)?\/bundle\/lang-[a-zA-Z-]+\.[a-z0-9]+\.js/g) || [];
+      const file = onPage || pageWindow.LANG_FILES?.[lang]?.[0]
+        || files.find(url => url.includes('/lang-' + lang + '.'));
+      if (!file) return;
+      const url = new URL(file, base);
+      if (url.protocol !== 'https:' || !['pokecatch-online.app', 'pokecatch-online.netlify.app', 'pokecatch-online.pages.dev'].includes(url.hostname)) return;
+      const pack = {};
+      new Function('window', await httpGet(url.href))(pack);
+      if (pack.I18N_DATA?.[lang]) {
+        localePacks.set(lang, pack);
+        refreshUi();
       }
-      log('info', 'names: English pack loaded');
-    } catch (e) { logError('names: English pack', e); }
-    if (englishData()) { refreshUi(); return true; }
-    return false;
+    } catch (e) { logError('names: ' + lang, e); }
   }
+
+  function gameName(id) {
+    return firstName(languageData(gameLanguage())?.pokemon?.[id])
+      || state.data?.species?.[id]?.name || ('#' + id);
+  }
+
   function displayName(id) {
-    const en = englishData()?.pokemon?.[id];
-    const name = Array.isArray(en) ? en[0] : en;
-    if (name) return name;
-    const lang = i18n();
-    const n = lang?.pokemon?.[id];
-    return (Array.isArray(n) ? n[0] : n) || state.data?.species?.[id]?.name || ('#' + id);
+    return firstName(languageData(CN)?.pokemon?.[id]) || gameName(id);
   }
+
   function displayMove(key) {
-    const en = englishData()?.moves?.[key];
-    const name = Array.isArray(en) ? en[0] : en;
-    if (name) return name;
-    const lang = i18n();
-    const n = lang?.moves?.[key];
-    return (Array.isArray(n) ? n[0] : n) || state.data?.moves?.[key]?.name || key;
+    return firstName(languageData(CN)?.moves?.[key])
+      || firstName(languageData(gameLanguage())?.moves?.[key]) || state.data?.moves?.[key]?.name || key;
   }
-  /** Story-item names: the bundle's French table, then the English pack's string map. */
+
   function displayItem(id) {
-    const fr = state.data?.itemNames?.[id];
-    const en = englishData()?.items?.[id];
-    const map = window.I18N?.en || window.I18n?.en;
-    return en || (fr && map?.[fr]) || fr || id;
+    const original = state.data?.itemNames?.[id];
+    return firstName(languageData(CN)?.items?.[id])
+      || firstName(languageData(gameLanguage())?.items?.[id]) || displayText(original || id);
   }
-  /** Chapter and zone names from the English pack when it has one. */
-  const englishText = s => (window.I18N?.en || window.I18n?.en)?.[s] || s;
+
+  const displayText = text => languageStrings(CN)?.[text] || languageStrings(gameLanguage())?.[text] || text;
+  const gameText = text => languageStrings(gameLanguage())?.[text] || text;
+  const typeNames = {
+    normal: '一般', fire: '火', water: '水', electric: '电', grass: '草', ice: '冰',
+    fighting: '格斗', poison: '毒', ground: '地面', flying: '飞行', psychic: '超能力',
+    bug: '虫', rock: '岩石', ghost: '幽灵', dragon: '龙', dark: '恶', steel: '钢', fairy: '妖精',
+  };
+  const typeName = type => typeNames[type] || type;
+  const displayTypes = (types = []) => types.map(typeName).join('／');
+  const regionNames = { kanto: '关都', johto: '城都', hoenn: '丰缘', sinnoh: '神奥', unova: '合众',
+    kalos: '卡洛斯', alola: '阿罗拉', galar: '伽勒尔', paldea: '帕底亚', hisui: '洗翠' };
+  const regionName = region => regionNames[region] || region;
+  const hunterStatus = status => ({
+    idle: '待命', restarting: '正在重开', waiting: '等待中', watching: '监测中',
+    fighting: '战斗中', missed: '未捕获', retarget: '正在跟踪新位置',
+    stopped: '已停止', caught: '已捕获', done: '已完成', 'resting (server pacing)': '等待服务器冷却',
+  })[status] || status;
+  const weatherName = weather => ({
+    day: '白天', night: '夜晚', clear: '晴天', rain: '下雨', storm: '雷雨',
+    snow: '下雪', fog: '起雾', sandstorm: '沙暴', sun: '强日照', overcast: '阴天',
+    spring: '春季', summer: '夏季', autumn: '秋季', fall: '秋季', winter: '冬季',
+    'low-tide': '退潮', 'high-tide': '涨潮',
+  })[weather] || displayText(weather);
+  const chartName = source => ({
+    game: '游戏内置', bundle: '游戏版本文件', cache: '缓存',
+  })[source] || source;
+
+  const continueButton = () => $('button').find(b =>
+    ['CONTINUE', 'CONTINUER', '继续', '繼續', gameText('Continuer').toUpperCase()]
+      .includes(b.textContent.trim().toUpperCase()));
 
   const legendZones = () => (state.legends?.zones || []);
 
@@ -4673,7 +4693,7 @@
   function legendInfo() {
     const zone = legendZone();
     if (!zone || !state.engine) return '';
-    const key = zone.id + '|' + state.legTier + '|' + (lastRaw || '');
+    const key = zone.id + '|' + state.legTier + '|' + Boolean(languageData(CN)) + '|' + (lastRaw || '');
     if (legendInfoCache.key === key) return legendInfoCache.html;
     const started = Date.now();
     const save = readSave();
@@ -4681,9 +4701,9 @@
     const boss = legendBoss(zone, state.legTier, cands, state.engine, state.data);
     if (!boss) return '';
     const dmg = cands.length ? Math.round(cands.reduce((a, c) => a + boss.damageTo(c.proj), 0) / cands.length) : 0;
-    const html = `${esc(displayName(zone.id))} · ${boss.types.join('/')} · ${Math.round(boss.hp).toLocaleString('en-US')} HP · ~${dmg} dmg/round`
+    const html = `${esc(displayName(zone.id))} · ${displayTypes(boss.types)} · ${Math.round(boss.hp).toLocaleString('zh-CN')} HP · ~${dmg} 伤害／回合`
       + (zone.burst ? ` · ${esc(displayMove(zone.burst))}` : '')
-      + (state.legTier ? ` · elite ${state.legTier}` : '');
+      + (state.legTier ? ` · 精英 ${state.legTier}` : '');
     legendInfoCache = { key, html };
     log('debug', 'legend info: computed', { ms: Date.now() - started, pool: cands.length });
     return html;
@@ -4692,10 +4712,10 @@
   const fmtTime = ms => {
     if (!isFinite(ms) || ms <= 0) return '—';
     const s = Math.round(ms / 1000);
-    if (s < 90) return s + 's';
+    if (s < 90) return s + ' 秒';
     const m = s / 60;
-    if (m < 90) return (Math.round(m * 10) / 10) + ' min';
-    return (Math.round(m / 60 * 10) / 10) + ' h';
+    if (m < 90) return (Math.round(m * 10) / 10) + ' 分钟';
+    return (Math.round(m / 60 * 10) / 10) + ' 小时';
   };
 
   /** Victory chance, run time and the odds to catch the boss (only for the open zone/tier). */
@@ -4713,8 +4733,8 @@
   };
 
   function renderLegendTeam(team = state.legTeam) {
-    if (!team) return '<div class="pcopt-mut">run the optimizer to get a team</div>';
-    if (!team.length) return '<div class="pcopt-mut">no level-100 candidate</div>';
+    if (!team) return '<div class="pcopt-mut">运行优化后查看推荐队伍</div>';
+    if (!team.length) return '<div class="pcopt-mut">没有 100 级的候选宝可梦</div>';
     const zone = legendZone();
     const boss = zone && state.engine ? legendBoss(zone, state.legTier, team, state.engine, state.data) : null;
     const inTeam = eventTeamIds(zone ? 'zone:' + zone.id : null);
@@ -4723,9 +4743,9 @@
     return `<div class="rp-pks">${team.map(s => {
       const p = boss ? legendParts(s, boss, state.legTier, state.engine, state.data) : null;
       const has = inTeam.has(s.species.id);
-      const title = `${displayName(s.species.id)}: ${has ? 'already in the team' : 'add your Lv. ' + s.proj.level}`;
+      const title = `${displayName(s.species.id)}: ${has ? '已在队伍中' : '加入你的宝可梦 · 等级 ' + s.proj.level}`;
       // the game's own community-button markup: its #evt-pop click delegation adds the mon
-      return `<button class="rp-pk${has ? ' in' : ''}"${has ? '' : ` data-pop="${s.species.id}"`} title="${esc(title)}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(s.species.id, m - 2)}</span><small>atk ${Math.round(p?.dps || 0)} · def ${Math.round(p?.alive || 0)}</small><span class="mine">${has ? 'in the team' : 'ton Nv. ' + s.proj.level}</span></button>`;
+      return `<button class="rp-pk${has ? ' in' : ''}"${has ? '' : ` data-pop="${s.species.id}"`} title="${esc(title)}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(s.species.id, m - 2)}</span><small>伤害 ${Math.round(p?.dps || 0)} · 存活回合 ${Math.round(p?.alive || 0)}</small><span class="mine">${has ? '已入队' : '等级 ' + s.proj.level}</span></button>`;
     }).join('')}</div>`;
   }
 
@@ -4746,20 +4766,20 @@
     if (!state.segments?.list?.length) return '';
     const save = readSave();
     return `<div class="pcopt-segs">${state.segments.list.map(seg => `
-      <button type="button" class="pcopt-segrow" data-seg="${seg.slot}" title="switch to Template ${seg.slot + 1}">
-        <b>T${seg.slot + 1}</b>${teamSprites(seg.team, save)}
-        <span class="pcopt-mut">${seg.res ? Math.round(seg.res.rate * 100) + '%' : '—'} · ${seg.battles} fights</span>
+      <button type="button" class="pcopt-segrow" data-seg="${seg.slot}" title="切换到模板 ${seg.slot + 1}">
+        <b>模板 ${seg.slot + 1}</b>${teamSprites(seg.team, save)}
+        <span class="pcopt-mut">${seg.res ? Math.round(seg.res.rate * 100) + '%' : '—'} · ${seg.battles} 场战斗</span>
       </button>`).join('')}</div>`;
   }
 
   function renderTeam() {
-    if (!state.team) return '<div class="pcopt-mut">run the optimizer to get a team</div>';
-    if (!state.team.length) return '<div class="pcopt-mut">no candidate</div>';
+    if (!state.team) return '<div class="pcopt-mut">运行优化后查看推荐队伍</div>';
+    if (!state.team.length) return '<div class="pcopt-mut">没有候选宝可梦</div>';
     return state.team.map((s, i) => {
       const sp = s.species;
       const lv = s.mon.level < s.proj.level ? `${s.mon.level}→${s.proj.level}` : s.mon.level;
-      return `<div class="pcopt-mon">${sprOf(sp.id)}<div style="flex:1"><b>${esc(displayName(sp.id))}</b>${s.proj.shiny ? ' ✨' : ''} <span class="pcopt-mut">Nv. ${lv}</span></div>`
-        + `${pcoptBadge('atk', s.avgDmg)}${pcoptBadge('def', s.avgRounds)}</div>`;
+      return `<div class="pcopt-mon">${sprOf(sp.id)}<div style="flex:1"><b>${esc(displayName(sp.id))}</b>${s.proj.shiny ? ' ✨' : ''} <span class="pcopt-mut">等级 ${lv}</span></div>`
+        + `${pcoptBadge('伤害', s.avgDmg)}${pcoptBadge('存活回合', s.avgRounds)}</div>`;
     }).join('');
   }
 
@@ -4792,15 +4812,15 @@
     // a heal on the first step leaves no segment before it: align the index against that
     let lead = 0;
     while (lead < plan.length && plan[lead].kind === 'heal') lead++;
-    if (segs.length < 2) { state.errors = ['this chapter has a single segment — nothing to switch']; refreshUi(); return; }
+    if (segs.length < 2) { state.errors = ['本章只有一个路段，无需切换队伍']; refreshUi(); return; }
     const count = Math.min(segs.length, 5);
     state.busy = true; state.errors = []; refreshUi();
     log('info', 'segments: preparing', { segments: segs.length, prepared: count });
     const out = [];
     try {
-      if (!await gotoTeamScreen()) throw new Error('team screen not available');
+      if (!await gotoTeamScreen()) throw new Error('无法打开队伍界面');
       for (let i = 0; i < count; i++) {
-        state.progress = { pct: (i + 0.15) / count, label: `segment ${i + 1}/${count}…` };
+        state.progress = { pct: (i + 0.15) / count, label: `正在准备路段队伍 ${i + 1}/${count}…` };
         updateProgress();
         const r = await searchChapterTeam(save, info, info.cap, Math.max(6000, Math.round(30000 / count)), segs[i].plan);
         if (r.error) { log('warn', 'segments: search failed', r.error); continue; }
@@ -4814,12 +4834,12 @@
         await sleep(700);
         out.push({ slot: i, team: r.team.map(t => t.mon.uid), names: r.team.map(t => displayName(t.species.id)), res: r.res, applied: applied.done, battles: segs[i].plan.length });
         log('info', 'segments: prepared', { slot: i, team: r.team.map(t => displayName(t.species.id)), winRate: r.res && r.res.rate });
-        state.progress = { pct: (i + 1) / count, label: `segment ${i + 1}/${count} ready` };
+        state.progress = { pct: (i + 1) / count, label: `路段队伍 ${i + 1}/${count} 已就绪` };
         updateProgress();
       }
     } catch (e) {
       logError('segments: prepare', e);
-      state.errors = ['segments: ' + e.message];
+      state.errors = ['准备路段队伍失败：' + e.message];
     }
     state.segments = out.length ? { chapter: info.index, at: Date.now(), list: out, total: segs.length, lead } : null;
     store.set('segments', state.segments);
@@ -4835,11 +4855,11 @@
     const save = readSave();
     const filled = (save?.teamSets?.list || []).map((x, i) => (x && x.length ? i : -1)).filter(i => i >= 0);
     if (!filled.length) { log('info', 'templates: every template is already empty'); return; }
-    if (!confirm(`Empty the ${filled.length} filled team template(s)? Their Pokémon go back to the PC.`)) return;
+    if (!confirm(`清空这 ${filled.length} 个队伍模板吗？模板中的宝可梦会返回电脑。`)) return;
     state.busy = true; state.errors = []; refreshUi();
     const summary = [];
     try {
-      if (!await gotoTeamScreen()) throw new Error('team screen not available');
+      if (!await gotoTeamScreen()) throw new Error('无法打开队伍界面');
       for (const slot of filled) {
         state.selfClick = true;
         try { document.querySelector(`#team-sets button[data-set="${slot}"]`)?.click(); }
@@ -4865,7 +4885,7 @@
       log('info', 'templates: emptied', summary);
     } catch (e) {
       logError('templates: empty', e);
-      state.errors = ['templates: ' + e.message];
+      state.errors = ['清空模板失败：' + e.message];
     }
     state.busy = false;
     refreshUi();
@@ -4876,11 +4896,11 @@
     if (state.busy) return;
     let btn = document.querySelector(`#team-sets button[data-set="${slot}"]`);
     if (!btn) {
-      if (!await gotoTeamScreen()) { state.errors = ['team screen not reachable']; refreshUi(); return; }
+      if (!await gotoTeamScreen()) { state.errors = ['无法打开队伍界面']; refreshUi(); return; }
       await sleep(400);
       btn = document.querySelector(`#team-sets button[data-set="${slot}"]`);
     }
-    if (!btn) { state.errors = ['team template ' + (slot + 1) + ' not found']; refreshUi(); return; }
+    if (!btn) { state.errors = ['找不到队伍模板 ' + (slot + 1)]; refreshUi(); return; }
     state.selfClick = true;
     btn.click();
     state.selfClick = false;
@@ -5055,6 +5075,7 @@
       else if (place.prepend) host.prepend(el);
       else host.appendChild(el);
     }
+    sig += '|' + Boolean(languageData(CN));
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig;
       el.innerHTML = html;
@@ -5064,8 +5085,9 @@
   }
 
   const errLine = () => state.errors.length ? `<div class="pcopt-err">${state.errors.map(esc).join('<br>')}</div>` : '';
+
   const updateLine = () => state.update
-    ? `<div class="pcopt-err">update ${esc(state.update.repo)} is on GitHub (installed ${esc(state.update.installed)}) — Tampermonkey → Check for updates</div>` : '';
+    ? `<div class="pcopt-err">中文版 ${esc(state.update.repo)} 已发布（当前 ${esc(state.update.installed)}）。可在 Tampermonkey 中检查更新。</div>` : '';
 
   function startRoamerHunt(value) {
     if (!state.hunt) state.hunt = new RoamerHunt();
@@ -5073,17 +5095,17 @@
     const id = value == null || value === '' ? null : +value;
     const at = id != null ? save?.roam?.at?.[id] : null;
     let why = null;
-    if (!save?.adv) why = 'no save';
-    else if (!at) why = 'no roamer out';
-    else if (+at.until <= Date.now()) why = 'the placement timer is over, wait for the game to re-roll it';
-    else if (save.adv.event || save.adv.zone || save.adv.league || save.adv.tower) why = 'event / legend zone / league / tower run active';
+    if (!save?.adv) why = '找不到存档';
+    else if (!at) why = '当前没有游走宝可梦';
+    else if (+at.until <= Date.now()) why = '游走时段已结束，请等待游戏重新抽选';
+    else if (save.adv.event || save.adv.zone || save.adv.league || save.adv.tower) why = '正在进行活动、传说战、联盟或对战塔';
     if (why) {
-      state.hunt.last = 'not started: ' + why;
+      state.hunt.last = '未启动：' + why;
       log('warn', 'hunt: not started', { why, id });
       refreshUi();
       return;
     }
-    if (state.loop?.running) state.loop.stop('roamer hunt started');
+    if (state.loop?.running) state.loop.stop('已开始追踪游走宝可梦');
     state.huntSel = id;
     state.hunt.start(id, +at.ch);
   }
@@ -5094,17 +5116,17 @@
     const save = readSave();
     const target = key ? farmTargets(state.data, save).find(t => farmKey(t) === key) : null;
     let why = null;
-    if (!save?.adv) why = 'no save';
-    else if (!target) why = 'pick a story item';
-    else if (target.done) why = 'already obtained';
+    if (!save?.adv) why = '找不到存档';
+    else if (!target) why = '请先选择剧情道具';
+    else if (target.done) why = '已获得';
     else if (target.blocked) why = target.why;
     if (why) {
-      state.loop.last = 'not started: ' + why;
+      state.loop.last = '未启动：' + why;
       log('warn', 'loop: not started', { why, key });
       refreshUi();
       return;
     }
-    if (state.hunt?.running) state.hunt.stop('zone looper started');
+    if (state.hunt?.running) state.hunt.stop('已开始刷取道具');
     state.loopSel = key;
     state.loop.start(target);
   }
@@ -5115,13 +5137,13 @@
     const save = readSave();
     const target = key ? specialSpawns(state.data, save).find(t => pokeKey(t) === key) : null;
     let why = null;
-    if (!save?.adv) why = 'no save';
-    else if (!state.data?.cfg?.WEATHER) why = 'the weather table is missing from the bundle';
-    else if (!target) why = 'pick a special spawn';
-    else if (save.dex?.[target.id]) why = 'already caught';
+    if (!save?.adv) why = '找不到存档';
+    else if (!state.data?.cfg?.WEATHER) why = '游戏版本文件缺少天气数据';
+    else if (!target) why = '请先选择特殊遭遇宝可梦';
+    else if (save.dex?.[target.id]) why = '已捕获';
     else if (target.blocked) why = target.why;
     if (why) {
-      state.poke.last = 'not started: ' + why;
+      state.poke.last = '未启动：' + why;
       log('warn', 'poke: not started', { why, key });
       refreshUi();
       return;
@@ -5138,8 +5160,8 @@
       if (!r) continue;
       const left = mmss(r.until - now) + (save?.roam?.at?.[r.id]?.x2 ? ' ×2' : '');
       const small = b.querySelector('small');
-      if (small) small.textContent = `ch ${r.ch} · ${left}`;
-      b.title = `${displayName(r.id)} · ch ${r.ch} ${state.data?.chapters?.[r.ch]?.name || ''} · ${left}`;
+      if (small) small.textContent = `第 ${r.ch} 章 · ${left}`;
+      b.title = `${displayName(r.id)} · 第 ${r.ch} 章 ${displayText(state.data?.chapters?.[r.ch]?.name || '')} · ${left}`;
     }
   }
 
@@ -5149,11 +5171,11 @@
 
   /** One card's tooltip: item, chapter, zone(s), chance or goal, and why it is unavailable. */
   function farmLabel(t) {
-    const chap = englishText(state.data?.chapters?.[t.ch]?.name || '');
-    const zones = t.zones.map(englishText).join(', ');
+    const chap = displayText(state.data?.chapters?.[t.ch]?.name || '');
+    const zones = t.zones.map(displayText).join(', ');
     const goal = t.kind === 'loot' ? Math.round((t.p || 0) * 100) + '%'
-      : t.kind === 'quest' ? '×' + t.upTo : 'once';
-    return `${displayItem(t.item)} · ch ${t.ch} ${chap} · ${zones} · ${goal}`
+      : t.kind === 'quest' ? '×' + t.upTo : '一次';
+    return `${displayItem(t.item)} · 第 ${t.ch} 章 ${chap} · ${zones} · ${goal}`
       + (t.done ? ' ✓' : '') + (t.blocked ? ' · ' + t.why : '');
   }
 
@@ -5164,14 +5186,14 @@
 
   /** One hunter line: species, chapter and zone, the window's conditions, and when it opens. */
   function pokeLabel(t, now) {
-    const chap = englishText(state.data?.chapters?.[t.ch]?.name || '');
-    const zones = t.zones.map(englishText).join(', ');
+    const chap = displayText(state.data?.chapters?.[t.ch]?.name || '');
+    const zones = t.zones.map(displayText).join(', ');
     const conds = t.window?.src ? condsText(t.window.src) : stageConds(t.stage);
     const w = t.window;
     const when = w
-      ? (w.from <= now ? 'window open' : hhmm(new Date(w.from)) + ' (in ' + Math.max(1, Math.ceil((w.from - now) / 60000)) + ' min)')
-      : 'no window in 3 days';
-    return `${pokeName(state.data, t.id)} · ch ${t.ch}${chap ? ' ' + chap : ''} · ${zones} · ${conds} · ${when}`
+      ? (w.from <= now ? '出现时段已开始' : hhmm(new Date(w.from)) + '（还有 ' + Math.max(1, Math.ceil((w.from - now) / 60000)) + ' 分钟）')
+      : '未来 3 天没有出现时段';
+    return `${pokeName(state.data, t.id)} · 第 ${t.ch} 章${chap ? ' ' + chap : ''} · ${zones} · ${conds} · ${when}`
       + (t.why ? ' · ' + t.why : '');
   }
 
@@ -5190,15 +5212,15 @@
     const m = matchMedia('(max-width: 640px)').matches ? 52 : 72;
     const roamCards = roam.length
       ? `<div class="rp-pks">${roam.map(r => {
-          const chName = englishText(state.data?.chapters?.[r.ch]?.name || '');
+          const chName = displayText(state.data?.chapters?.[r.ch]?.name || '');
           const left = mmss(r.until - now) + (save?.roam?.at?.[r.id]?.x2 ? ' ×2' : '');
-          const title = `${displayName(r.id)} · ch ${r.ch} ${state.data?.chapters?.[r.ch]?.name || ''} · ${left}`;
-          return `<button class="rp-pk${r.id === state.huntSel ? ' in' : ''}" data-roam="${r.id}" title="${esc(title)}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(r.id, m - 2)}</span><small>ch ${r.ch} · ${left}</small><span class="mine">${esc(chName)}</span></button>`;
+          const title = `${displayName(r.id)} · 第 ${r.ch} 章 ${displayText(state.data?.chapters?.[r.ch]?.name || '')} · ${left}`;
+          return `<button class="rp-pk${r.id === state.huntSel ? ' in' : ''}" data-roam="${r.id}" title="${esc(title)}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(r.id, m - 2)}</span><small>第 ${r.ch} 章 · ${left}</small><span class="mine">${esc(chName)}</span></button>`;
         }).join('')}</div>`
-      : '<div class="pcopt-mut">no roamer out right now</div>';
+      : '<div class="pcopt-mut">当前没有游走宝可梦</div>';
     const huntLine = hunt?.running
-      ? `${esc(hunt.status)} · attempt ${hunt.attempts}${hunt.last ? ' · ' + esc(hunt.last) : ''}`
-      : esc(hunt?.last || 'pick a roamer, then Hunt');
+      ? `${esc(hunterStatus(hunt.status))} · 第 ${hunt.attempts} 次尝试${hunt.last ? ' · ' + esc(hunt.last) : ''}`
+      : esc(hunt?.last || '选择游走宝可梦，然后点击「追踪」');
     const loop = state.loop;
     const farm = state.data ? farmTargets(state.data, save) : [];
     const loopTarget = farm.find(t => farmKey(t) === state.loopSel)
@@ -5210,16 +5232,16 @@
     const farmCards = farm.length
       ? `<div class="rp-pks">${farm.map(t => {
           const key = farmKey(t);
-          const chap = englishText(state.data?.chapters?.[t.ch]?.name || '');
-          const goal = t.kind === 'loot' ? Math.round((t.p || 0) * 100) + '%' : t.kind === 'quest' ? '×' + t.upTo : 'once';
+          const chap = displayText(state.data?.chapters?.[t.ch]?.name || '');
+          const goal = t.kind === 'loot' ? Math.round((t.p || 0) * 100) + '%' : t.kind === 'quest' ? '×' + t.upTo : '一次';
           const off = t.done || t.blocked;
-          return `<button class="rp-pk${key === state.loopSel ? ' in' : ''}${off ? ' miss' : ''}" data-farm="${esc(key)}"${off ? ' disabled' : ''} title="${esc(farmLabel(t))}"><span class="dc-hero fr-mon" style="--m:${m}"><img src="${esc(itemSrc(t.item))}" alt="" style="width:100%;height:100%;object-fit:contain"></span><small>${goal}${t.done ? ' ✓' : ''}</small><span class="mine">ch ${t.ch} ${esc(chap)}</span></button>`;
+          return `<button class="rp-pk${key === state.loopSel ? ' in' : ''}${off ? ' miss' : ''}" data-farm="${esc(key)}"${off ? ' disabled' : ''} title="${esc(farmLabel(t))}"><span class="dc-hero fr-mon" style="--m:${m}"><img src="${esc(itemSrc(t.item))}" alt="" style="width:100%;height:100%;object-fit:contain"></span><small>${goal}${t.done ? ' ✓' : ''}</small><span class="mine">第 ${t.ch} 章 ${esc(chap)}</span></button>`;
         }).join('')}</div>`
-      : '<div class="pcopt-mut">nothing farmable yet</div>';
+      : '<div class="pcopt-mut">当前没有可刷取的道具</div>';
     const loopLine = loop?.running
-      ? `${esc(loop.status)} · pass ${Math.max(1, loop.attempts)}${loop.last ? ' · ' + esc(loop.last) : ''}`
+      ? `${esc(hunterStatus(loop.status))} · 第 ${Math.max(1, loop.attempts)} 轮${loop.last ? ' · ' + esc(loop.last) : ''}`
         + (loopProgress(loop.target || loopTarget, save) ? ' · ' + esc(loopProgress(loop.target || loopTarget, save)) : '')
-      : esc(loop?.last || 'pick a story item, then Loop');
+      : esc(loop?.last || '选择剧情道具，然后点击「刷取」');
     const farmable = farm.some(t => !t.done && !t.blocked);
     const poke = state.data ? specialSpawns(state.data, save, now) : [];
     if (!poke.some(t => pokeKey(t) === state.pokeSel && !t.blocked) && state.poke?.running !== true) {
@@ -5229,50 +5251,50 @@
     const pokeCards = poke.length
       ? `<div class="rp-pks">${poke.map(t => {
           const key = pokeKey(t);
-          const chap = englishText(state.data?.chapters?.[t.ch]?.name || '');
+          const chap = displayText(state.data?.chapters?.[t.ch]?.name || '');
           const w = t.window;
-          const when = w ? (w.from <= now ? 'window open' : 'opens in ' + Math.max(1, Math.ceil((w.from - now) / 60000)) + ' min') : 'no window in 3 days';
-          return `<button class="rp-pk${key === state.pokeSel ? ' in' : ''}${t.blocked ? ' miss' : ''}" data-spawn="${esc(key)}"${t.blocked ? ' disabled' : ''} title="${esc(pokeLabel(t, now))}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(t.id, m - 2)}</span><small>${when}</small><span class="mine">ch ${t.ch} ${esc(chap)}</span></button>`;
+          const when = w ? (w.from <= now ? '出现时段已开始' : '还有 ' + Math.max(1, Math.ceil((w.from - now) / 60000)) + ' 分钟开始') : '未来 3 天没有出现时段';
+          return `<button class="rp-pk${key === state.pokeSel ? ' in' : ''}${t.blocked ? ' miss' : ''}" data-spawn="${esc(key)}"${t.blocked ? ' disabled' : ''} title="${esc(pokeLabel(t, now))}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(t.id, m - 2)}</span><small>${when}</small><span class="mine">第 ${t.ch} 章 ${esc(chap)}</span></button>`;
         }).join('')}</div>`
-      : '<div class="pcopt-mut">nothing special missing yet</div>';
+      : '<div class="pcopt-mut">当前没有缺少的特殊遭遇宝可梦</div>';
     const pokeHuntable = poke.some(t => !t.blocked);
     const pokeRun = state.poke;
     const pokeLine = pokeRun?.running
-      ? `${esc(pokeRun.status)} · ${esc(pokeName(state.data, pokeRun.target?.id))}${pokeRun.attempts ? ' · pass ' + pokeRun.attempts : ''}${pokeRun.last ? ' · ' + esc(pokeRun.last) : ''}`
-      : esc(pokeRun?.last || 'pick a missing special spawn, then Run');
+      ? `${esc(hunterStatus(pokeRun.status))} · ${esc(pokeName(state.data, pokeRun.target?.id))}${pokeRun.attempts ? ' · 第 ' + pokeRun.attempts + ' 轮' : ''}${pokeRun.last ? ' · ' + esc(pokeRun.last) : ''}`
+      : esc(pokeRun?.last || '选择尚未捕获的特殊遭遇宝可梦，然后点击「开始」');
     const html = `
-      <div class="pcopt-title"><span>Chapter dashboard <small>v${VERSION}</small></span>
-        <span class="pcopt-mut">${state.events ? esc(state.events.name) + ' · step ' + (adv?.node ?? '-') + ' / ' + (adv?.nodes || []).length : 'no chapter data'}</span></div>
-      <div class="map-sum" style="margin:2px 0"><span>cap <b>${state.events?.cap ?? '-'}</b></span><span>${state.eligible || 0} can join${save?.link ? ' · link ' + esc(save.link.to) : ''}</span>${state.roamer ? `<span>roamer <b>${esc(displayName(state.roamer.id))}</b> ${(state.roamer.catch * 100).toFixed(1)}%</span>` : ''}</div>
-      <div class="pcopt-mut">data: ${state.data ? Object.keys(state.data.species).length + ' species · ' + (state.legends?.zones.length ?? 0) + ' zones' : 'not loaded'}
-        · chart ${esc(state.chartSource || '-')} · bundle ${esc((bundleUrl() || '').split('/').pop() || '-')}</div>
+      <div class="pcopt-title"><span>章节概览 <small>v${VERSION}</small></span>
+        <span class="pcopt-mut">${state.events ? esc(displayText(state.events.name)) + ' · 进度 ' + (adv?.node ?? '-') + ' / ' + (adv?.nodes || []).length : '暂无章节数据'}</span></div>
+      <div class="map-sum" style="margin:2px 0"><span>等级上限 <b>${state.events?.cap ?? '-'}</b></span><span>${state.eligible || 0} 只可入队${save?.link ? ' · 地区联动 ' + esc(regionName(save.link.to)) : ''}</span>${state.roamer ? `<span>游走宝可梦 <b>${esc(displayName(state.roamer.id))}</b> ${(state.roamer.catch * 100).toFixed(1)}%</span>` : ''}</div>
+      <div class="pcopt-mut">游戏数据：${state.data ? Object.keys(state.data.species).length + ' 种宝可梦 · ' + (state.legends?.zones.length ?? 0) + ' 个传说区域' : '尚未加载'}
+        · 属性表 ${esc(chartName(state.chartSource) || '-')} · 游戏版本文件 ${esc((bundleUrl() || '').split('/').pop() || '-')}</div>
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small ghost" data-act="elite">Elite raids</button>
+        <button class="btn small ghost" data-act="elite">精英战</button>
       </div>
       ${state.leagueInfo ? `<div class="pcopt-mut">${esc(state.leagueInfo)}</div>` : ''}
       ${state.waiting ? `<div class="pcopt-mut">${esc(state.waiting)}</div>` : ''}
       ${updateLine()}${errLine()}
-      <div class="pcopt-title" style="margin-top:8px"><span>Roamer hunt</span>
-        <span class="pcopt-mut">${hunt?.running ? esc(hunt.status) : ''}</span></div>
+      <div class="pcopt-title" style="margin-top:8px"><span>追踪游走宝可梦</span>
+        <span class="pcopt-mut">${hunt?.running ? esc(hunterStatus(hunt.status)) : ''}</span></div>
       ${roamCards}
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small ${hunt?.running ? '' : 'ghost'}" data-act="hunt">${hunt?.running ? 'Stop' : 'Hunt'}</button>
+        <button class="btn small ${hunt?.running ? '' : 'ghost'}" data-act="hunt">${hunt?.running ? '停止' : '追踪'}</button>
       </div>
-      <div class="pcopt-mut">${huntLine}${adv?.paused ? ' · adventure paused' : ''}</div>
-      <div class="pcopt-title" style="margin-top:8px"><span>Item Hunter</span>
-        <span class="pcopt-mut">${loop?.running ? esc(loop.status) : ''}</span></div>
+      <div class="pcopt-mut">${huntLine}${adv?.paused ? ' · 冒险已暂停' : ''}</div>
+      <div class="pcopt-title" style="margin-top:8px"><span>刷取道具</span>
+        <span class="pcopt-mut">${loop?.running ? esc(hunterStatus(loop.status)) : ''}</span></div>
       ${farmCards}
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small ${loop?.running ? '' : 'ghost'}" data-act="loop" ${farmable || loop?.running ? '' : 'disabled'}>${loop?.running ? 'Stop' : 'Loop'}</button>
+        <button class="btn small ${loop?.running ? '' : 'ghost'}" data-act="loop" ${farmable || loop?.running ? '' : 'disabled'}>${loop?.running ? '停止' : '刷取'}</button>
       </div>
-      <div class="pcopt-mut">${loopLine}${adv?.paused ? ' · adventure paused' : ''}</div>
-      <div class="pcopt-title" style="margin-top:8px"><span>Pokémon hunter</span>
-        <span class="pcopt-mut">${pokeRun?.running ? esc(pokeRun.status) : ''}</span></div>
+      <div class="pcopt-mut">${loopLine}${adv?.paused ? ' · 冒险已暂停' : ''}</div>
+      <div class="pcopt-title" style="margin-top:8px"><span>寻找特殊宝可梦</span>
+        <span class="pcopt-mut">${pokeRun?.running ? esc(hunterStatus(pokeRun.status)) : ''}</span></div>
       ${pokeCards}
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small ${pokeRun?.running ? '' : 'ghost'}" data-act="pokehunt" ${pokeHuntable || pokeRun?.running ? '' : 'disabled'}>${pokeRun?.running ? 'Stop' : 'Run'}</button>
+        <button class="btn small ${pokeRun?.running ? '' : 'ghost'}" data-act="pokehunt" ${pokeHuntable || pokeRun?.running ? '' : 'disabled'}>${pokeRun?.running ? '停止' : '开始'}</button>
       </div>
-      <div class="pcopt-mut">${pokeLine}${adv?.paused ? ' · adventure paused' : ''}</div>`;
+      <div class="pcopt-mut">${pokeLine}${adv?.paused ? ' · 冒险已暂停' : ''}</div>`;
     const sig = JSON.stringify([adv?.chapter, adv?.node, !!state.data,
       state.eligible, state.chartSource, state.errors, state.update?.repo, state.leagueInfo, state.waiting, adv?.paused,
       state.roamer && state.roamer.id,
@@ -5289,15 +5311,15 @@
       el.querySelectorAll('[data-spawn]').forEach(b => b.onclick = () => { state.pokeSel = b.dataset.spawn; refreshUi(); });
       el.querySelector('[data-act="elite"]')?.addEventListener('click', () => openEliteModal().catch(e => logError('elite: chart', e)));
       el.querySelector('[data-act="hunt"]').onclick = () => {
-        if (state.hunt?.running) { state.hunt.stop('stopped by hand'); return; }
+        if (state.hunt?.running) { state.hunt.stop('已手动停止'); return; }
         startRoamerHunt(state.huntSel);
       };
       el.querySelector('[data-act="loop"]').onclick = () => {
-        if (state.loop?.running) { state.loop.stop('stopped by hand'); return; }
+        if (state.loop?.running) { state.loop.stop('已手动停止'); return; }
         startZoneLoop(state.loopSel);
       };
       el.querySelector('[data-act="pokehunt"]').onclick = () => {
-        if (state.poke?.running) { state.poke.stop('stopped by hand'); return; }
+        if (state.poke?.running) { state.poke.stop('已手动停止'); return; }
         startPokemonHunt(state.pokeSel);
       };
     }, { before: '#map-root' });
@@ -5325,14 +5347,14 @@
     const zone = legendZones().find(z => z.id === id);
     const name = zone ? pokeName(state.data, id) : '#' + id;
     if (!zone) {
-      state.waiting = 'elite: ' + name + ' is not in the parsed legend zones';
+      state.waiting = '找不到 ' + name + ' 的传说区域数据';
       refreshUi();
       return;
     }
-    state.waiting = 'elite: opening ' + name + '…';
+    state.waiting = '正在打开 ' + name + ' 的精英战…';
     refreshUi();
     if (!await gotoMapScreen(30, alive)) {
-      if (alive()) { state.waiting = 'elite: the map screen did not open'; refreshUi(); }
+      if (alive()) { state.waiting = '无法打开进度页面'; refreshUi(); }
       return;
     }
     const regions = ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova'];
@@ -5358,9 +5380,9 @@
       if (go) {
         if (go.disabled) {
           const t = eliteProgressOf(readSave(), id);
-          state.waiting = 'elite: ' + name + ' has no fight open' + (t >= 5
-            ? ' (all five tiers cleared)'
-            : ' (the next tier is not fightable yet, or the underground is locked)');
+          state.waiting = name + ' 暂无可挑战的精英战' + (t >= 5
+            ? '（已通过全部五阶）'
+            : '（下一阶尚未开放，或地下通道尚未解锁）');
           refreshUi();
           log('warn', 'elite: fight button disabled', { id, tier: go.dataset.tier, t });
           return;
@@ -5374,7 +5396,7 @@
       await sleep(400);
     }
     if (alive()) {
-      state.waiting = 'elite: no fight button for ' + name + ' (zone not caught, or the underground is locked)';
+      state.waiting = '找不到 ' + name + ' 的挑战按钮（尚未捕获，或地下通道尚未解锁）';
       refreshUi();
       log('warn', 'elite: no fight button', { id });
     }
@@ -5386,9 +5408,9 @@
     if (!state.data || !state.legends) {
       try { await ensureData(); } catch (e) { logError('elite: data', e); }
     }
-    if (!state.data || !state.legends) { state.waiting = 'elite: game data not loaded'; refreshUi(); return; }
+    if (!state.data || !state.legends) { state.waiting = '游戏数据尚未加载'; refreshUi(); return; }
     const root = document.querySelector('#modal-root');
-    if (!root) { state.waiting = 'elite: the game modal root is missing'; refreshUi(); return; }
+    if (!root) { state.waiting = '无法打开精英战窗口'; refreshUi(); return; }
     closeEliteModal();
     // another game modal may be open: its own close button empties the root
     document.querySelector('#modal-root .dc-x')?.click();
@@ -5407,7 +5429,7 @@
       .sort((a, b) => b.zones - a.zones || a.type.localeCompare(b.type))
       .map(f => {
         const have = +(held[f.type + ':3'] || 0);
-        return `<span class="pcopt-gemchip" title="${f.zones} zones · ${f.gems} legendary gems · ${have} held at rank 3"><img src="assets/items/gem-${f.type}.png" alt=""><b>${esc(capText(f.type))}</b> ${f.zones}${have ? `<small>held ×${have}</small>` : ''}</span>`;
+        return `<span class="pcopt-gemchip" title="${f.zones} 个区域 · 需要 ${f.gems} 颗传说宝石 · 已有三阶宝石 ${have} 颗"><img src="assets/items/gem-${f.type}.png" alt=""><b>${esc(typeName(f.type))}</b> ${f.zones}${have ? `<small>已有 ×${have}</small>` : ''}</span>`;
       }).join('');
     let nextFound = false;
     const rowHtml = r => {
@@ -5417,30 +5439,30 @@
       const next = !done && !nextFound && depsDone;
       if (next) nextFound = true;
       const chips = eliteTierChips(t)
-        .map((stateName, i) => `<span class="pcopt-tier${stateName === 'todo' ? '' : ' ' + stateName}" title="Elite ${ELITE_ROMAN[i + 1]}">E${i + 1}</span>`)
+        .map((stateName, i) => `<span class="pcopt-tier${stateName === 'todo' ? '' : ' ' + stateName}" title="精英 ${ELITE_ROMAN[i + 1]}">E${i + 1}</span>`)
         .join('');
       const bar = Math.max(2, Math.min(100, Math.round(Math.sqrt(r.score / maxScore) * 100)));
       const gemText = r.gem.count
-        ? `${esc(capText(r.gem.type))} gem${r.gem.count === 1 ? '' : 's'} ×${r.gem.count}`
-        : 'items, not gems';
+        ? `${esc(typeName(r.gem.type))}属性宝石 ×${r.gem.count}`
+        : '使用道具';
       return `<div class="pcopt-elite-row${done ? ' done' : ''}${next ? ' next' : ''}" data-elite-row="${r.zone.id}">
         <div class="pcopt-elite-boss">${sprOf(r.zone.id, 44)}<span class="pcopt-elite-rank">${r.rank}</span></div>
         <div class="pcopt-elite-main">
-          <div class="pcopt-elite-name"><b>${esc(pokeName(state.data, r.zone.id))}</b>${r.zone.roam ? '<em class="pcopt-elite-roam">roam</em>' : ''}</div>
-          <div class="pcopt-elite-meta"><img class="pcopt-elite-gem" src="assets/items/gem-${r.gem.type}.png" alt=""><span>${gemText}</span><span>${Math.round(r.bossHp).toLocaleString('en-US')} HP</span><span>damage ×${r.powK.toFixed(2)}</span></div>
-          <div class="pcopt-elite-bar" title="difficulty score ${r.score.toFixed(2)}"><i style="width:${bar}%"></i></div>
+          <div class="pcopt-elite-name"><b>${esc(pokeName(state.data, r.zone.id))}</b>${r.zone.roam ? '<em class="pcopt-elite-roam">游走</em>' : ''}</div>
+          <div class="pcopt-elite-meta"><img class="pcopt-elite-gem" src="assets/items/gem-${r.gem.type}.png" alt=""><span>${gemText}</span><span>${Math.round(r.bossHp).toLocaleString('zh-CN')} HP</span><span>伤害 ×${r.powK.toFixed(2)}</span></div>
+          <div class="pcopt-elite-bar" title="难度评分 ${r.score.toFixed(2)}"><i style="width:${bar}%"></i></div>
           <div class="pcopt-elite-carry">${esc(r.carry.text)}</div>
           <div class="pcopt-elite-needs">${esc(r.needs)}</div>
           <div class="pcopt-elite-chips">${chips}</div>
         </div>
-        <div class="pcopt-elite-act"><button class="btn small ghost" data-elite-go="${r.zone.id}"${done ? ' disabled title="Elite V already cleared"' : ''}>Go</button></div>
+        <div class="pcopt-elite-act"><button class="btn small ghost" data-elite-go="${r.zone.id}"${done ? ' disabled title="已完成精英 V"' : ''}>前往</button></div>
       </div>`;
     };
     let body = '';
     for (let w = 1; w <= 4; w++) {
       const wave = rows.filter(r => r.wave === w);
       if (!wave.length) continue;
-      body += `<div class="pcopt-elite-wave">Wave ${w} <span class="pcopt-mut">rows ${wave[0].rank}-${wave[wave.length - 1].rank}</span></div>`
+      body += `<div class="pcopt-elite-wave">第 ${w} 批 <span class="pcopt-mut">排名 ${wave[0].rank}-${wave[wave.length - 1].rank}</span></div>`
         + wave.map(rowHtml).join('');
     }
     const cleared = rows.filter(r => eliteProgressOf(save, r.zone.id) >= 5).length;
@@ -5448,15 +5470,15 @@
     modal.className = 'modal pcopt-elite';
     modal.innerHTML = `<div class="modal-body">
       <div class="pcopt-elite-head">
-        <div><h3>Elite raids</h3>
-          <div class="pcopt-mut">Catch the base first, then clear Elite I to V. Gems pay at I, II and IV. Boss damage rises ×1.15 per tier. One legendary per team.</div></div>
-        <button class="dc-x" data-elite-close title="Close" aria-label="Close"><i class="dc-x-ic"></i></button>
+        <div><h3>精英战</h3>
+          <div class="pcopt-mut">先捕获普通形态，再依次挑战精英 I 至 V。I、II 和 IV 需要消耗宝石。首领伤害每阶乘以 1.15，每队限带一只传说宝可梦。</div></div>
+        <button class="dc-x" data-elite-close title="关闭" aria-label="关闭"><i class="dc-x-ic"></i></button>
       </div>
       <div class="pcopt-elite-gems">${familiesHtml}</div>
-      <div class="pcopt-mut" style="padding:8px 18px 0">${rows.length} raids · ${cleared} fully cleared · cheapest first, as far as the gates allow</div>
+      <div class="pcopt-mut" style="padding:8px 18px 0">${rows.length} 场精英战 · ${cleared} 场已全部完成 · 在解锁条件允许时优先推荐消耗较低的挑战</div>
       ${body}
     </div>
-    <div class="modal-actions"><button class="btn small ghost" data-elite-close>Close</button></div>`;
+    <div class="modal-actions"><button class="btn small ghost" data-elite-close>关闭</button></div>`;
     root.classList.add('open');
     root.appendChild(modal);
     modal.querySelectorAll('[data-elite-close]').forEach(b => b.onclick = closeEliteModal);
@@ -5502,10 +5524,11 @@
       const on = sets.on === i;
       return `<button type="button" data-set="${i}" class="${on ? 'on' : ''}${uids.length ? '' : ' ts-empty'}" aria-pressed="${on}">`
         + `${uids.length ? sprite(uids) + (i + 1) : '<span class="ts-lead ts-none">+</span>'}`
-        + `<span class="bag-tip ts-tip" role="tooltip"><b>Team ${i + 1}${on ? ' · in use' : ''}</b>`
-        + `<small>${esc(names.slice(0, 6).join(', ') || 'empty')}</small></span></button>`;
+        + `<span class="bag-tip ts-tip" role="tooltip"><b>队伍 ${i + 1}${on ? ' · 使用中' : ''}</b>`
+        + `<small>${esc(names.slice(0, 6).join('、') || '空队伍')}</small></span></button>`;
     }).join('');
     const sig = (sourceHtml || ('fallback:' + (sets.list || []).map(x => (x || []).join('.')).join('|'))) + '|' + (sets.on ?? '');
+    sig += '|' + Boolean(languageData(CN));
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig;
       el.innerHTML = sourceHtml || fallback;
@@ -5535,10 +5558,10 @@
     }
     const now = Date.now();
     const w = hunt.window;
-    const line = 'Pokémon hunter · ' + pokeName(state.data, hunt.target?.id) + ' · '
-      + (hunt.open && w ? `window open · closes in ${mmss(w.to - now)}`
-        : w ? `opens in ${mmss(w.from - now)} · ${hhmm(new Date(w.from))}`
-          : 'no window in 3 days');
+    const line = '寻找特殊宝可梦 · ' + pokeName(state.data, hunt.target?.id) + ' · '
+      + (hunt.open && w ? `已进入出现时段 · 剩余 ${mmss(w.to - now)}`
+        : w ? `距出现还有 ${mmss(w.from - now)} · ${hhmm(new Date(w.from))}`
+          : '未来 3 天没有出现时段');
     if (el.textContent !== line) el.textContent = line;
   }
 
@@ -5551,20 +5574,20 @@
     const save = readSave();
     const activeSet = save?.teamSets?.on ?? 0;
     const html = `
-      <div class="pcopt-title"><span>Chapter optimizer <small>v${VERSION}</small></span>
-        <span class="pcopt-mut">${state.events ? 'chapter ' + state.events.index + ' · ' + esc(state.events.name) + ' · cap ' + cap : ''}</span></div>
-      ${sim ? `<div class="pcopt-mut">chapter sim: win ${Math.round(sim.rate * 100)}% · clears ${sim.avgCleared}/${sim.battles} battles · ${sim.evaluated} teams in ${(sim.ms / 1000).toFixed(1)}s${Object.keys(sim.wipeAt || {}).length ? ' · wipe at step ' + Object.entries(sim.wipeAt).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([i, n]) => '#' + i + '×' + n).join(', ') : ''}</div>` : ''}
-      ${state.roamer ? `<div class="pcopt-mut">roamer boss on this chapter: ${esc(displayName(state.roamer.id))} · Nv. ${state.roamer.level} · catch ${(state.roamer.catch * 100).toFixed(1)}%/K.O.</div>` : ''}
+      <div class="pcopt-title"><span>章节队伍优化 <small>v${VERSION}</small></span>
+        <span class="pcopt-mut">${state.events ? '第 ' + state.events.index + ' 章 · ' + esc(displayText(state.events.name)) + ' · 等级上限 ' + cap : ''}</span></div>
+      ${sim ? `<div class="pcopt-mut">模拟通关率 ${Math.round(sim.rate * 100)}% · 通过 ${sim.avgCleared}/${sim.battles} 场 · ${(sim.ms / 1000).toFixed(1)} 秒内测试 ${sim.evaluated} 支队伍${Object.keys(sim.wipeAt || {}).length ? ' · 团灭位置 ' + Object.entries(sim.wipeAt).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([i, n]) => '#' + i + '×' + n).join(', ') : ''}</div>` : ''}
+      ${state.roamer ? `<div class="pcopt-mut">本章游走首领：${esc(displayName(state.roamer.id))} · 等级 ${state.roamer.level} · 击倒后捕获率 ${(state.roamer.catch * 100).toFixed(1)}%</div>` : ''}
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small" data-act="run" ${state.busy ? 'disabled' : ''}>${state.busy ? 'working…' : 'simulate'}</button>
+        <button class="btn small" data-act="run" ${state.busy ? 'disabled' : ''}>${state.busy ? '处理中…' : '模拟战斗'}</button>
         <div id="pcopt-simbar" style="display:none;flex:1 1 160px;align-items:center;gap:6px"><div style="flex:1;height:10px;border-radius:5px;background:var(--line);overflow:hidden"><div style="height:100%;width:0%;background:var(--c);transition:width .15s"></div></div><span class="pcopt-mut" style="font-size:11px;white-space:nowrap"></span></div>
-        <button class="btn small ghost" data-act="apply" ${state.team && state.team.length && !state.busy ? '' : 'disabled'}>apply to team</button>
-        <button class="btn small ghost" data-act="segments" ${state.busy ? 'disabled' : ''}>prepare segments</button>
-        <button class="btn small ghost" data-act="free" ${state.busy ? 'disabled' : ''}>empty templates</button>
+        <button class="btn small ghost" data-act="apply" ${state.team && state.team.length && !state.busy ? '' : 'disabled'}>应用到队伍</button>
+        <button class="btn small ghost" data-act="segments" ${state.busy ? 'disabled' : ''}>准备路段队伍</button>
+        <button class="btn small ghost" data-act="free" ${state.busy ? 'disabled' : ''}>清空模板</button>
       </div>
       <div class="pcopt-row" style="margin-top:6px">
-        <label class="pcopt-mut">base team <select data-act="baseset">${[0, 1, 2, 3, 4].map(i => `<option value="${i}"${i === activeSet ? ' selected' : ''}>Template ${i + 1}</option>`).join('')}</select></label>
-        <button class="btn small ghost" data-act="basego" ${state.team && state.team.length && !state.busy ? '' : 'disabled'}>apply base team</button>
+        <label class="pcopt-mut">基础队伍 <select data-act="baseset">${[0, 1, 2, 3, 4].map(i => `<option value="${i}"${i === activeSet ? ' selected' : ''}>模板 ${i + 1}</option>`).join('')}</select></label>
+        <button class="btn small ghost" data-act="basego" ${state.team && state.team.length && !state.busy ? '' : 'disabled'}>应用基础队伍</button>
       </div>
       ${segmentRows()}
       <div data-team>${renderTeam()}</div>
@@ -5600,8 +5623,8 @@
     btn.type = 'button';
     btn.className = 'btn small ghost';
     btn.dataset.pcopt = 'free-all';
-    btn.textContent = 'empty templates';
-    btn.title = 'Send every Pokémon in the team templates back to the PC';
+    btn.textContent = '清空模板';
+    btn.title = '把所有队伍模板中的宝可梦送回电脑';
     btn.style.cssText = 'margin:6px 4px';
     btn.onclick = e => { e.preventDefault(); freeTemplates(); };
     sets.insertAdjacentElement('afterend', btn);
@@ -5617,8 +5640,8 @@
     const team = state.legTeamKey === ctx.zone.id + ':' + ctx.tier ? state.legTeam : null;
     const html = `
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small" data-act="run" ${state.busy ? 'disabled' : ''}>✨ Optimize</button>
-        <button class="btn small ghost" data-act="apply" ${team && team.length && !state.busy ? '' : 'disabled'}>apply to team</button>
+        <button class="btn small" data-act="run" ${state.busy ? 'disabled' : ''}>✨ 优化队伍</button>
+        <button class="btn small ghost" data-act="apply" ${team && team.length && !state.busy ? '' : 'disabled'}>应用到队伍</button>
       </div>
       <div class="pcopt-mut">${legendInfo()}</div>
       <div class="pcopt-mut">${legendOddsLine()}</div>
@@ -5645,12 +5668,10 @@
     // the game's own button always wins; outside elite there is nothing to replace
     if (head.querySelector('#evt-opt') || !(ctx?.tier > 0)) { mine?.remove(); return; }
     if (mine) return;
-    const lang = document.documentElement.lang;
-    const map = window.I18N?.[lang] || window.I18n?.[lang] || {};
     const btn = document.createElement('button');
     btn.className = 'btn small gold';
     btn.dataset.pcopt = 'elite-opt';
-    btn.textContent = map['Optimiser'] || 'Optimiser';
+    btn.textContent = '一键优化';
     btn.onclick = async () => {
       if (state.busy) return;
       btn.disabled = true;
@@ -5688,10 +5709,10 @@
     const saved = state.evtOdds?.key === key ? state.evtOdds.text : '';
     const html = `
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small" data-act="run">⚡ Fastest clear</button>
+        <button class="btn small" data-act="run">⚡ 最快通关</button>
         <span class="pcopt-mut" data-info>${esc(saved)}</span>
       </div>
-      <div class="pcopt-mut">${esc(displayName(rc.id))} · ${boss ? boss.maxHp.toLocaleString('en-US') + ' HP' : ''} · ${esc((state.data.species[rc.id]?.types || []).join('/'))}</div>
+      <div class="pcopt-mut">${esc(displayName(rc.id))} · ${boss ? boss.maxHp.toLocaleString('zh-CN') + ' HP' : ''} · ${esc(displayTypes(state.data.species[rc.id]?.types))}</div>
       ${errLine()}`;
     const sig = JSON.stringify([key, state.busy, saved, state.errors]);
     mountBlock(pickerHost(state.data?.cfg?.RAID?.MINE ?? 2), 'raid', sig, html, el => {
@@ -5699,7 +5720,7 @@
         const btn = el.querySelector('[data-act="run"]');
         const info = el.querySelector('[data-info]');
         btn.disabled = true;
-        info.textContent = 'working…';
+        info.textContent = '处理中…';
         log('info', 'raid ui: fastest clear clicked', { boss: displayName(rc.id) });
         try {
           await fastestClear(rc);
@@ -5707,7 +5728,7 @@
           refreshUi();
         } catch (e) {
           logError('raid: fastest clear', e);
-          info.textContent = 'error: ' + e.message;
+          info.textContent = '错误：' + e.message;
         }
         btn.disabled = false;
       };
@@ -5778,8 +5799,8 @@
     if (!list) return;
     const zones = [...list.querySelectorAll(':scope > [data-ch^="Z"], :scope > .mp-row.lz-lock')];
     if (!zones.length) return;
-    const heading = [...list.querySelectorAll(':scope > h4')].find(h => /l[ée]gend/i.test(h.textContent))
-      || Object.assign(document.createElement('h4'), { textContent: 'Légendaires' });
+    const heading = [...list.querySelectorAll(':scope > h4')].find(h => /l[ée]gend/i.test(h.textContent) || ['传说', '傳說', gameText('Légendaires')].includes(h.textContent.trim()))
+      || Object.assign(document.createElement('h4'), { textContent: '传说' });
     if (list.firstElementChild === heading && zones.every((z, i) => list.children[i + 1] === z)) return;
     list.insertBefore(heading, list.firstElementChild);
     let after = heading;
@@ -5811,7 +5832,7 @@
   async function ensureData() {
     if (state.engine) return;
     if (state.loading) return state.loading;      // one fetch, however many callers
-    state.loading = (async () => {
+    state.loading = Promise.resolve().then(async () => {
       // boot.js appends the game's bundle <script> only after its CSS and service-worker checks:
       // at document-idle it is not on the page yet — wait for it instead of erroring out
       let url = bundleUrl();
@@ -5819,7 +5840,7 @@
         log('info', 'data: waiting for the game bundle…');
         for (let waited = 0; !url && waited < 30000; waited += 250) { await sleep(250); url = bundleUrl(); }
       }
-      if (!url) { state.errors = ['game bundle not loaded yet']; log('warn', 'data: the game bundle is not on the page yet'); return; }
+      if (!url) { state.errors = ['游戏版本文件尚未加载']; log('warn', 'data: the game bundle is not on the page yet'); return; }
       const cacheKey = 'bundle:v17:' + url;
       let data = store.get(cacheKey, null);
       if (data && !dataLooksValid(data)) {
@@ -5836,7 +5857,7 @@
           log('info', 'data: tables cached', url.split('/').pop());
         } catch (e) {
           logError('data: bundle parse failed', e);
-          state.errors = ['bundle parse failed: ' + e.message];
+          state.errors = ['解析游戏版本文件失败：' + e.message];
           return;
         } finally {
           state.busy = false;
@@ -5848,11 +5869,11 @@
       } catch (e) {
         logError('data: learnsets', e);
         state.learnAll = null;
-        state.errors = state.errors.concat(['learnset error: ' + e.message]);
+        state.errors = state.errors.concat(['读取招式表失败：' + e.message]);
       }
-      state.errors = state.errors.filter(e => !e.startsWith('bundle') && e !== 'game bundle not loaded yet');
+      state.errors = state.errors.filter(e => !e.startsWith('解析游戏版本文件失败：') && e !== '游戏版本文件尚未加载');
       if (data.legends) state.legends = data.legends;
-      else if (!state.legends) state.errors = state.errors.concat(['legend zones not found in the bundle']);
+      else if (!state.legends) state.errors = state.errors.concat(['游戏版本文件中没有传说区域数据']);
 
       if (!state.chart) {
         const cachedChart = store.get('chart', null);
@@ -5884,7 +5905,7 @@
         chart: state.chartSource,
       });
       refreshChapter();
-    })();
+    });
     try { await state.loading; } finally { state.loading = null; }
   }
 
@@ -5898,7 +5919,7 @@
     const league = leagueChapters(state.data, info.index);
     state.league = league.length > 0;
     state.leagueInfo = league.length
-      ? `League: ${league.map(i => (state.data.chapters[i].steps.find(st => st.kind === 'gym')?.leader) || '?').join(' → ')} · a wipe rewinds to the first`
+      ? `联盟：${league.map(i => displayText(state.data.chapters[i].steps.find(st => st.kind === 'gym')?.leader || '?')).join(' → ')} · 团灭后从第一位对手重来`
       : null;
     state.enemies = chapterEnemies(state.data, info, save.adv.nodes, save).map(e => {
       const types = state.data.species[e.id]?.types || [];
@@ -5914,10 +5935,10 @@
   /** Search the chapter's best team by Monte-Carlo simulation of the whole run. */
   async function searchChapterTeam(save, info, cap, budgetMs, planOverride = null) {
     const plan = planOverride || chapterPlan(state.data, save);
-    if (!plan.some(p => p.kind === 'battle')) return { error: 'no battles in this chapter' };
+    if (!plan.some(p => p.kind === 'battle')) return { error: '本章没有战斗' };
     const away = awayUids(save);
     const cands = projectCandidates(state.engine, state.data, save, cap, { branches: false });
-    if (!cands.length) return { error: 'no candidate found in the PC' };
+    if (!cands.length) return { error: '电脑中没有候选宝可梦' };
     // quick individual ranking to build the search pool
     const foes = chapterEnemies(state.data, info, save.adv.nodes, save);
     const scored = scoreCandidates(state.engine, state.data, foes, cands, cap, state.league);
@@ -5960,7 +5981,7 @@
           const res = await evalTeam(trial, 10);
           evaluated++;
           if (score(res) > score(bestRes) + 1e-9) { best = trial; bestRes = res; improved = true; }
-          state.progress = { pct: Math.min(.98, (Date.now() - (deadline - budgetMs)) / budgetMs), label: `simulating ${evaluated} teams…` };
+          state.progress = { pct: Math.min(.98, (Date.now() - (deadline - budgetMs)) / budgetMs), label: `已模拟 ${evaluated} 支队伍…` };
           updateProgress();
         }
       }
@@ -5983,7 +6004,7 @@
       const res = await evalTeam(t, finalRounds);
       evaluated++;
       if (score(res) > score(winnerRes)) { winner = t; winnerRes = res; }
-      state.progress = { pct: Math.min(.99, .8 + .2 * evaluated / (finalists.length + 1)), label: 'final check…' };
+      state.progress = { pct: Math.min(.99, .8 + .2 * evaluated / (finalists.length + 1)), label: '正在复核候选队伍…' };
       updateProgress();
     }
     log('debug', 'search: done', { evaluated, ms: Date.now() - (deadline - budgetMs), rate: winnerRes.rate, cleared: winnerRes.avgCleared });
@@ -5997,14 +6018,14 @@
       await ensureData();
       if (!state.data) { state.busy = false; refreshUi(); return; }
       const save = readSave();
-      if (!save) { state.errors = ['no save found']; state.busy = false; refreshUi(); return; }
+      if (!save) { state.errors = ['找不到存档']; state.busy = false; refreshUi(); return; }
       const info = chapterInfo(state.data, save.adv.chapter, save);
-      if (!info) { state.errors = ['chapter not found']; state.busy = false; refreshUi(); return; }
+      if (!info) { state.errors = ['找不到当前章节']; state.busy = false; refreshUi(); return; }
       state.events = info;
       const league = leagueChapters(state.data, info.index);
       state.league = league.length > 0;
       state.leagueInfo = league.length
-        ? `League: ${league.map(i => (state.data.chapters[i].steps.find(st => st.kind === 'gym')?.leader) || '?').join(' → ')} · a wipe rewinds to the first`
+        ? `联盟：${league.map(i => displayText(state.data.chapters[i].steps.find(st => st.kind === 'gym')?.leader || '?')).join(' → ')} · 团灭后从第一位对手重来`
         : null;
       state.enemies = chapterEnemies(state.data, info, save.adv.nodes, save).map(e => {
         const types = state.data.species[e.id]?.types || [];
@@ -6025,7 +6046,7 @@
       });
     } catch (e) {
       logError('optimizer: failed', e);
-      state.errors = ['optimizer error: ' + e.message];
+      state.errors = ['章节配队失败：' + e.message];
     }
     state.progress = null;
     state.busy = false;
@@ -6037,21 +6058,20 @@
     const save = readSave();
     const mon = save && monByUid(save, uid);
     if (!mon) return;
-    const name = displayName(mon.id).toLowerCase().replace(/[^a-z0-9]+/g, '-');
     try {
-      const api = await pokeApiSpecies(name);
+      const api = await pokeApiSpecies(mon.id);
       const game = (state.learnAll?.learnAll?.[mon.id] || []).filter(([lv]) => lv <= (state.events?.cap ?? 100));
       const apiKeys = new Set(api.learn.map(l => l.key));
       const extra = game.filter(([, key]) => !apiKeys.has(key)).map(([lv, key]) => displayMove(key) + '@' + lv);
       const same = api.types.length === (state.data.species[mon.id]?.types.length)
         && api.types.every(t => (state.data.species[mon.id]?.types || []).includes(t));
       if (info) {
-        info.innerHTML = `PokéAPI: ${api.types.join('/')}${same ? '' : ' (game: ' + (state.data.species[mon.id]?.types.join('/')) + ')'}`
-          + (extra.length ? `<br>${extra.length} extra moves in game: ${extra.slice(0, 6).join(', ')}${extra.length > 6 ? '…' : ''}` : '<br>same learnset');
+        info.innerHTML = `PokéAPI：${displayTypes(api.types)}${same ? '' : '（游戏中：' + displayTypes(state.data.species[mon.id]?.types) + '）'}`
+          + (extra.length ? `<br>游戏内额外招式（${extra.length} 个）：${extra.slice(0, 6).map(esc).join('、')}${extra.length > 6 ? '…' : ''}` : '<br>招式表一致');
         state.info[uid] = info.innerHTML;
       }
     } catch (e) {
-      if (info) { info.textContent = 'PokéAPI: ' + e.message; state.info[uid] = info.textContent; }
+      if (info) { info.textContent = 'PokéAPI：' + e.message; state.info[uid] = info.textContent; }
     }
   }
 
@@ -6062,11 +6082,11 @@
     try {
       await ensureData();
       const ctx = undergroundContext();
-      if (!ctx) { state.errors = ['underground picker not recognised']; state.busy = false; refreshUi(); return; }
+      if (!ctx) { state.errors = ['无法识别地下通道的选队界面']; state.busy = false; refreshUi(); return; }
       const save = readSave();
-      if (!save) { state.errors = ['no save found']; state.busy = false; refreshUi(); return; }
+      if (!save) { state.errors = ['找不到存档']; state.busy = false; refreshUi(); return; }
       const foes = undergroundFoes(ctx.theme, state.data, save);
-      if (!foes.length) { state.errors = ['no guard species for this theme']; state.busy = false; refreshUi(); return; }
+      if (!foes.length) { state.errors = ['当前主题没有守卫宝可梦']; state.busy = false; refreshUi(); return; }
       const cap = state.data.cfg.MAX_LEVEL;
       const enemies = foes.map(e => {
         const types = state.data.species[e.id]?.types || [];
@@ -6078,14 +6098,14 @@
       const scored = scoreCandidates(state.engine, state.data, foes, cands, cap, true);
       state.ugTeam = pickVsFoes(scored, enemies, state.engine, state.data, state.preset, ctx.size);
       state.ugTeamKey = ctx.theme.key;
-      if (!state.ugTeam.length) state.errors = ['no level-100 candidate in the PC'];
+      if (!state.ugTeam.length) state.errors = ['电脑中没有 100 级的候选宝可梦'];
       log('info', 'underground optimizer: done', {
         theme: ctx.theme.name, guards: foes.length,
         team: state.ugTeam.map(t => displayName(t.species.id)),
       });
     } catch (e) {
       logError('underground optimizer: failed', e);
-      state.errors = ['underground optimizer error: ' + e.message];
+      state.errors = ['地下通道配队失败：' + e.message];
     }
     state.busy = false;
     refreshUi();
@@ -6099,15 +6119,15 @@
     const m = matchMedia('(max-width: 640px)').matches ? 52 : 72;
     const rows = team && team.length ? `<div class="rp-pks">${team.map(t => {
       const has = inTeam.has(t.species.id);
-      const title = `${displayName(t.species.id)}: ${has ? 'already in the team' : 'add your Lv. ' + t.proj.level}`;
-      return `<button class="rp-pk${has ? ' in' : ''}"${has ? '' : ` data-pop="${t.species.id}"`} title="${esc(title)}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(t.species.id, m - 2)}</span><small>atk ${Math.round(t.avgDmg || 0)} · def ${Math.round(t.avgRounds || 0)}</small><span class="mine">${has ? 'in the team' : 'ton Nv. ' + t.proj.level}</span></button>`;
+      const title = `${displayName(t.species.id)}: ${has ? '已在队伍中' : '加入你的宝可梦 · 等级 ' + t.proj.level}`;
+      return `<button class="rp-pk${has ? ' in' : ''}"${has ? '' : ` data-pop="${t.species.id}"`} title="${esc(title)}"><span class="dc-hero fr-mon" style="--m:${m}">${sprOf(t.species.id, m - 2)}</span><small>伤害 ${Math.round(t.avgDmg || 0)} · 存活回合 ${Math.round(t.avgRounds || 0)}</small><span class="mine">${has ? '已入队' : '等级 ' + t.proj.level}</span></button>`;
     }).join('')}</div>` : '';
     const html = `
       <div class="pcopt-row" style="margin-top:6px">
-        <button class="btn small" data-act="run" ${state.busy ? 'disabled' : ''}>⛏ Optimize</button>
-        <button class="btn small ghost" data-act="apply" ${team && team.length && !state.busy ? '' : 'disabled'}>apply to team</button>
+        <button class="btn small" data-act="run" ${state.busy ? 'disabled' : ''}>⛏ 优化队伍</button>
+        <button class="btn small ghost" data-act="apply" ${team && team.length && !state.busy ? '' : 'disabled'}>应用到队伍</button>
       </div>
-      <div class="pcopt-mut">${esc(ctx.theme.name)} · ${foes.length} guards · Nv. ${state.data?.cfg?.MAX_LEVEL ?? 100} · team of ${ctx.size}</div>
+      <div class="pcopt-mut">${esc(displayText(ctx.theme.name))} · ${foes.length} 只守卫 · 等级 ${state.data?.cfg?.MAX_LEVEL ?? 100} · ${ctx.size} 个队伍栏位</div>
       ${rows}
       ${errLine()}`;
     const sig = JSON.stringify([ctx.theme.key, state.busy, team && team.map(t => t.mon.uid).join(','),
@@ -6124,9 +6144,9 @@
     try {
       await ensureData();
       const zone = legendZone();
-      if (!zone) { state.errors = ['no boss zone']; state.busy = false; refreshUi(); return; }
+      if (!zone) { state.errors = ['找不到传说区域']; state.busy = false; refreshUi(); return; }
       const save = readSave();
-      if (!save) { state.errors = ['no save found']; state.busy = false; refreshUi(); return; }
+      if (!save) { state.errors = ['找不到存档']; state.busy = false; refreshUi(); return; }
       // every game boss picker only sends max-level mons: keep the same pool
       const cands = legendCandidates(zone, state.legTier);
       const greedy = pickLegendTeam(cands, zone, state.legTier, state.engine, state.data);
@@ -6138,7 +6158,7 @@
         ? legendOdds(zone, state.legTier, state.legTeam, state.engine, state.data, save)
         : null;
       if (state.legOdds) state.legOdds.key = zone.id + ':' + state.legTier;
-      if (!state.legTeam.length) state.errors = ['no level-100 candidate in the PC'];
+      if (!state.legTeam.length) state.errors = ['电脑中没有 100 级的候选宝可梦'];
       log('info', 'legend optimizer: done', {
         boss: displayName(zone.id), tier: state.legTier,
         team: state.legTeam.map(t => displayName(t.species.id)),
@@ -6146,7 +6166,7 @@
       });
     } catch (e) {
       logError('legend optimizer: failed', e);
-      state.errors = ['legend optimizer error: ' + e.message];
+      state.errors = ['传说战配队失败：' + e.message];
     }
     state.busy = false;
     refreshUi();
@@ -6170,7 +6190,7 @@
     const res = picker ? { ok: true, done: await applyToEventPicker(team) } : await applyTeam(team);
     state.busy = false;
     state.waiting = null;
-    if (!res.ok) { log('error', 'panel: apply failed', res.error); state.errors = ['apply failed: ' + res.error]; }
+    if (!res.ok) { log('error', 'panel: apply failed', res.error); state.errors = ['应用队伍失败：' + res.error]; }
     else log('info', 'panel: apply done', { placed: res.done ?? 0, picker });
     refreshUi();
   }
@@ -6194,8 +6214,9 @@
       const onePerSpecies = t => new Set(t.map(c => c.species.id)).size === t.length;
       const zone = legendZones().find(z => data.species[z.id]) || null;
       check('legend zone data', !!zone);
-      check('elite tier parses both language packs',
-        eliteTier('Elite I vs Zapdos') === 1 && eliteTier('Élite 1 contre Zapdos') === 1 && eliteTier('Équipe contre Zapdos') === 0,
+      check('elite tier parses French, English and Chinese headers',
+        eliteTier('Elite I vs Zapdos') === 1 && eliteTier('Élite 1 contre Zapdos') === 1 && eliteTier('Équipe contre Zapdos') === 0
+        && eliteTier('精英IV 对 闪电鸟') === 4 && eliteTier('精英2对闪电鸟') === 2 && eliteTier('队伍 对 闪电鸟') === 0,
         [eliteTier('Elite I vs Zapdos'), eliteTier('Élite 1 contre Zapdos'), eliteTier('Équipe contre Zapdos')]);
 
       // a fire/steel boss is immune to both poison and burn: the game's early return, no para credit
@@ -6499,7 +6520,7 @@
       const phasePlan = loopPlan(loopData, freshSave, moonT);
       check('phase-gated zone waits',
         loopDecision(freshSave, { target: moonT }, phasePlan).act === 'wait-phase', phasePlan);
-      check('owns-gated loot is blocked', !!orbT?.blocked && /needs/.test(orbT.why), orbT && orbT.why);
+      check('owns-gated loot is blocked', !!orbT?.blocked && /^需要 /.test(orbT.why), orbT && orbT.why);
       const dexOnly = { ...loopBase, dex: { 1: {}, 2: {} } };
       check('released dex entry does not satisfy owns',
         farmTargets(loopData, dexOnly).find(t => t.item === 'orb')?.blocked === true);
@@ -6588,8 +6609,8 @@
       check('special spawns keep the static-only and habitat-only shapes',
         !!byId(2)?.static && !byId(2)?.sources?.length && !byId(4)?.static
         && byId(4)?.sources?.length === 1 && byId(4)?.stage?.sources?.[0]?.phases?.includes('night'));
-      check('special spawns block an unmet dex requirement', byId(6)?.blocked === true && /needs/.test(byId(6)?.why || ''), byId(6)?.why);
-      check('special spawns note the quest gate', byId(3)?.blocked === true && /quest q3/.test(byId(3)?.why || ''), byId(3)?.why);
+      check('special spawns block an unmet dex requirement', byId(6)?.blocked === true && /^需要 /.test(byId(6)?.why || ''), byId(6)?.why);
+      check('special spawns note the quest gate', byId(3)?.blocked === true && /尚未解锁任务 q3/.test(byId(3)?.why || ''), byId(3)?.why);
       check('special spawns unlock the wild pool with the quest gift',
         specialSpawns(hData, { ...hSave, adv: { ...hSave.adv, gifts: { q5: true } } }).find(t => t.id === 5)?.blocked === false);
 
@@ -6635,7 +6656,7 @@
       const anyOfSrc = { step: beachStep, weathers: ['rain', 'storm'], phases: ['night'], seasons: [], notPhase: null, locks: [] };
       const anyOf = { ch: 1, stage: { kind: 'wild', sources: [anyOfSrc] } };
       check('a wild window admits any active condition',
-        !!nightAt && !!dayRainAt && !!dayClearAt && condsText(anyOfSrc) === 'night/rain/storm'
+        !!nightAt && !!dayRainAt && !!dayClearAt && condsText(anyOfSrc) === '夜晚／下雨／雷雨'
         && !!matchStage(hData, {}, anyOf, nightAt) && !!matchStage(hData, {}, anyOf, dayRainAt)
         && matchStage(hData, {}, anyOf, dayClearAt) === null);
       const seasonSrc = { step: beachStep, weathers: [], phases: [], seasons: ['winter'], notPhase: null, locks: [] };
@@ -6646,7 +6667,7 @@
       };
       const winterAt = seasonSlot('winter'), summerAt = seasonSlot('summer');
       check('a season entry overwrites the wild conditions',
-        !!winterAt && !!summerAt && condsText(seasonSrc) === 'winter'
+        !!winterAt && !!summerAt && condsText(seasonSrc) === '冬季'
         && !!matchStage(hData, {}, seasonTarget, winterAt)
         && matchStage(hData, {}, seasonTarget, summerAt) === null);
       const staticStage = { step: beachStep, skies: ['rain', 'storm'], phase: 'night', seasons: null };
@@ -6708,8 +6729,8 @@
     if (state.segments && !Array.isArray(state.segments.list)) state.segments = null;
     // a previous version's floating panel / quick rows: gone, the blocks replace them
     cleanupLegacy();
-    ensureEnglish().catch(e => logError('names: English pack', e));
     checkUpdate().catch(e => logError('update: check', e));
+    for (const lang of new Set([CN, gameLanguage()])) loadLanguage(lang);
     // the game's own team picker (legend zones, raids, elite league): put my controls beside its Optimize button
     let pending = false;
     new MutationObserver(() => {
@@ -6760,7 +6781,7 @@
     legendFightOnce, legendOdds, legendParts, legendTeamScore, legendCandidates, refineLegendTeam, logs,
     eliteChronology, carryFor, eliteTierChips, openEliteModal, openEliteZone,
     projectCandidates, evolvedBranches, refreshChapter,
-    chapterPlan, segmentPlans, prepareSegments, switchSegment, freeTemplates, switchTemplate, simulateChapter, searchChapterTeam, rollBattleFoes, simBattle, simAct, simOhko, simGeneric, autoScore, ensureEnglish,
+    chapterPlan, segmentPlans, prepareSegments, switchSegment, freeTemplates, switchTemplate, simulateChapter, searchChapterTeam, rollBattleFoes, simBattle, simAct, simOhko, simGeneric, autoScore, loadLanguage,
     raidDps, raidBoss, raidPicks, raidRankScore, annotateRaidSuggestions, huntDecision, huntPlacement, roamList, huntPacing,
     farmTargets, loopPlan, loopDecision, startZoneLoop, ZoneLooper,
     wHash, weatherAt, nextWindow, specialSpawns, pokeDecision, startPokemonHunt, PokemonHunter,

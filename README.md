@@ -1,90 +1,57 @@
-# Poke'Catch Team Optimizer
+# Poke'Catch 队伍优化助手（简体中文）
 
-[![version](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsmuglilgoat%2Fpokecatch-helper%2Fmain%2Fpokecatch-team-optimizer.user.js&search=%40version%5Cs%2B%28%5Cd%2B%5C.%5Cd%2B%5C.%5Cd%2B%29&replace=%241&label=version&color=2f6fe4)](https://raw.githubusercontent.com/smuglilgoat/pokecatch-helper/main/pokecatch-team-optimizer.user.js)
-[![last commit](https://img.shields.io/github/last-commit/smuglilgoat/pokecatch-helper)](https://github.com/smuglilgoat/pokecatch-helper/commits/main)
-[![Tampermonkey](https://img.shields.io/badge/Tampermonkey-userscript-00a94f?style=flat)](https://www.tampermonkey.net/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2f6fe4?style=flat)](LICENSE)
+这是 [Poke'Catch Team Optimizer](https://github.com/smuglilgoat/pokecatch-helper) 的简体中文版。它是一个 [Tampermonkey](https://www.tampermonkey.net/) 用户脚本，可以模拟 [Poke'Catch](https://pokecatch-online.app/) 的战斗，从电脑中挑选宝可梦，再通过游戏里的队伍栏位应用推荐队伍。
 
-Tampermonkey userscript that simulates Poke'Catch's fights and fills the game's own team slots with the result.
+## 安装
 
-[Poke'Catch](https://pokecatch-online.app/) is a browser monster-catching game whose Optimize button fills a team greedily. This script parses the game's bundle, runs the game's battle formulas in the page, and searches for teams that win the fight in front of you: the running chapter, a legendary or elite zone, the underground, or a shiny raid. It clicks the game's buttons and drags mons into its slots. It never writes to the save.
+1. 在浏览器里安装 Tampermonkey。
+2. 打开 [简体中文用户脚本](https://raw.githubusercontent.com/BiLboBaGGinss/pokecatch-helper-cn/main/pokecatch-team-optimizer.user.js)，确认 Tampermonkey 的安装提示。已安装英文原版时，可先停用原版，再启用中文版。
+3. 打开游戏并登录。进入「进度」「队伍/电脑」或对应玩法的选队界面即可使用。
 
-## Install
+助手默认显示简体中文，宝可梦、招式、剧情道具和地名优先使用游戏自带的简体中文语言包。游戏本体的语言可在游戏设置中切换。
 
-Requires [Tampermonkey](https://www.tampermonkey.net/) and a Poke'Catch account.
+### 从本地安装或调试
 
-**From GitHub**
+在仓库目录运行以下命令：
 
-1. Install Tampermonkey.
-2. Open the raw userscript: https://raw.githubusercontent.com/smuglilgoat/pokecatch-helper/main/pokecatch-team-optimizer.user.js. Tampermonkey shows its install screen; confirm it.
-3. Open the game and log in. The script's panels appear on Progress and Team/PC, and inside the game's team pickers.
-
-`@updateURL` and `@downloadURL` point at that file, so Tampermonkey updates the script in place. Each page load also fetches it once to compare versions, and the dashboard shows a notice when GitHub's copy differs.
-
-**From a local copy** (when editing)
-
-```bash
-python3 -m http.server 8765
+```powershell
+python -m http.server 8765
 ```
 
-Open `http://localhost:8765/pokecatch-team-optimizer.user.js`, accept Tampermonkey's prompt, reload the game. Reopen the URL after an edit to reinstall the changed file.
+打开 [本地用户脚本](http://localhost:8765/pokecatch-team-optimizer.user.js)，确认 Tampermonkey 的安装提示，再刷新游戏。修改脚本后可重新打开该地址安装新版。Tampermonkey 从中文版 Fork 检查更新。
 
-## Features
+## 功能
 
-- **Chapter optimizer**: simulates the live chapter node by node and fields the best six into the game's slots
-- **Segment teams**: one prepared template per stretch between Pokémon Centers, switched before each heal
-- **Legendary and elite**: win and catch odds, expected runs, and a team from your level-100 mons
-- **Underground**: a team against the theme's guard pool
-- **Shiny raids**: fastest clear, ranked by damage and survival
-- **Roamer hunt**: restarts the roaming legendary's chapter until it is caught
-- **Item Hunter**: pick a farmable story item and the chapter reruns until it drops
-- **Pokémon hunter**: pick a missing mon with a weather, night/day or season spawn and the script restarts its chapter inside the next window, then goes back to watching
-- **Dashboard**: run state, data source, errors, and the hunts on the Progress screen
-- **English names**: bundle ids read through the game's English language pack
-- **Selftest**: 75 checks against the live save and synthetic cases
+| 游戏界面 | 助手功能 |
+| --- | --- |
+| 进度 | 查看章节进度、等级上限、可入队数量和数据来源。打开精英战攻略，追踪游走宝可梦、刷取剧情道具或寻找受天气、昼夜、季节影响的特殊宝可梦。 |
+| 队伍/电脑 | 模拟章节战斗，查看通关率和团灭位置，将推荐队伍应用到游戏。可为宝可梦中心之间的各路段生成队伍模板，也可清空现有模板。 |
+| 冒险 | 快捷切换队伍模板。寻找特殊宝可梦时显示下一次出现时段的倒计时。 |
+| 传说及精英战选队 | 推荐满级队伍，计算胜率、捕获率和预计耗时。精英战还可使用顶部的一键优化按钮。 |
+| 地下通道选队 | 根据当前主题的守卫宝可梦推荐队伍。 |
+| 异色团体战选队 | 根据每回合预期伤害推荐队员和同伴，并估算击败首领所需的回合数。 |
+| 电脑列表 | 蓝色标记表示助手推荐，金色表示游戏和助手都推荐。 |
 
-## Where the blocks appear
+路段队伍按顺序使用前五个模板。准备路段队伍会覆盖对应的模板。清空模板时，脚本会先确认，模板中的宝可梦会返回电脑。
 
-| Screen | What the script adds |
-|---|---|
-| Progress | Dashboard with chapter and step, level cap, eligible mons, data source, errors, and the roamer hunt, item hunter and Pokémon hunter card rows |
-| Team/PC | Chapter optimizer with simulate line, team rows, template select and apply, segment rows |
-| Adventure | A copy of the game's template bar; one click loads a template. While the Pokémon hunter runs, a line above the bar shows the hunted mon and its window countdown. The chapter list shows legend zones first |
-| Legend, elite, underground and raid pickers | The optimizer beside the game's own Optimize button, with odds and apply to team. Elite fights also get the gold Optimize button back in the picker header, wired to a port of the game's own Optimize: its counter-value greedy with the elite legend cap, not the script's refined optimizer |
-| PC grid | A blue marker on each mon the script picked, gold when the game's own ranking agrees |
+## 自动追踪和刷取
 
-## Pacing
+三种追踪功能共用同一个重开间隔，每次重开间隔 10 至 14 秒，每小时最多重开 120 次，达到上限后休息 10 分钟。冒险暂停时脚本会等待，进入活动、传说区域、联盟或对战塔时会停止追踪。特殊宝可梦的出现时段结束后，脚本会恢复此前暂停的道具刷取。
 
-The roamer hunt, the item hunter and the Pokémon hunter share one restart gate: one chapter restart every 10 to 14 s, at most 120 per rolling hour, then a 10-minute rest. All three wait out a paused adventure and stop when an event, legend zone, league or tower run starts; the item hunter also waits for a day, night or tide-gated zone. The Pokémon hunter watches outside its spawn window, stops the item hunter while it works, then hands the map back and resumes it when the window closes. None of them survives a reload; the game's chapter loop they switched on stays in the save, so turn it off on the map.
+刷新页面会结束助手的追踪任务。如果游戏的章节循环仍在运行，可在进度页面手动关闭。
 
-## Screenshots
+## 开发和排查
 
-> TODO: none committed yet. Needed: the Progress dashboard with the chapter, roamer hunt, item hunter and Pokémon hunter blocks; the Team/PC chapter optimizer with its simulate line.
->
-> Alt text to use: `Progress screen: chapter dashboard, roamer hunt, item hunter and Pokémon hunter` and `Team/PC screen: chapter optimizer with simulate line and segment rows`.
+用户脚本是单个 JavaScript 文件，无需构建。提交前可检查语法：
 
-## Development
-
-No build step and no dependencies: one file, `pokecatch-team-optimizer.user.js`. Edit it, then reinstall through one of the methods above.
-
-```bash
+```powershell
 node --check pokecatch-team-optimizer.user.js
 ```
 
-The script logs every action with `[pcopt]`, and the last 400 entries stay in `window.__pcopt.logs`. In the game console, `window.__pcopt.selftest()` runs the 75 checks and returns `{ ok, ms, results }`. `window.__pcopt.compareWithPokeApi(uid, info)` cross-checks one mon against PokeAPI; no button calls it.
+在游戏页面的开发者工具控制台运行 `window.__pcopt.selftest()`，可以执行内置的模拟、存档和界面检查。最近 400 条日志位于 `window.__pcopt.logs`，控制台中的日志前缀为 `[pcopt]`。
 
-Two places carry the version: `@version` in the header and the `VERSION` constant near the top.
+发布脚本时需同步更新元数据的 `@version` 和文件顶部的 `VERSION`。
 
-The file is one IIFE in numbered sections: 0 helpers, 1 game data from the bundle, 2 type chart, 3 save access, 4 battle math, 5 chapter events, 6 optimizers (6c chapter simulation, 6b legendary fights, the elite raid chart, the game's own Optimize), 7 roamer hunt (7b item hunter, 7c Pokémon hunter), 8 team editing (8b PokéAPI cross-check and shiny raids, 8c in-game picker controls), 9 UI (9b blocks mounted in the game's screens), 10 boot and actions. `grep -n '^ *\* [0-9]' pokecatch-team-optimizer.user.js` lists them.
+## 署名与许可
 
-## Contributing
-
-Small single-file project. Open an issue before a large change, keep the diff inside the userscript, and run the selftest plus `node --check` before sending it.
-
-## Credits
-
-[Poke'Catch](https://pokecatch-online.app/) by its authors; type chart from [pokemondb.net](https://pokemondb.net/type), with [PokéAPI](https://pokeapi.co/) as the optional cross-check; written by GrumpyOwl.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+原版脚本由 GrumpyOwl 编写。属性克制表来自 [Pokémon Database](https://pokemondb.net/type)，招式和属性可通过 [PokéAPI](https://pokeapi.co/) 交叉核对。项目采用 MIT 许可证，详见 [LICENSE](LICENSE)。
